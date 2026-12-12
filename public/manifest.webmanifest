@@ -1,0 +1,3 @@
+{ "name": "Sekans · Dizi & Film Takip", "short_name": "Sekans", "start_url": "./", "display": "standalone",
+  "background_color": "#131117", "theme_color": "#131117",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }, { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }] }

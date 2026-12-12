@@ -1,0 +1,209 @@
+import { useEffect, useState } from 'react';
+import { fetchShowMeta, img, recommendations, season as fetchSeason, statusTr } from '../api/tmdb';
+import { useApp } from './state';
+import { isWatched, markEpisode, markSeason, markUpTo, removeShow, setShowExtras, upsertShow, watchedCount } from '../core/store';
+import { localDay, nextEpisode, regularEpisodes } from '../core/next';
+import { formatDuration } from '../core/stats';
+import { ErrorBox, Icon, ListPicker, Loading, Poster, Row, Sheet, Stars, epCode, fmtDate, useAsync } from './common';
+import type { AppState, EpisodeInfo } from '../core/types';
+
+export function ShowPage({ id }: { id: number }) {
+  const { state, update, toast } = useApp();
+  const res = useAsync(() => fetchShowMeta(id), [id]);
+  const tracked = state.shows[id] && !state.shows[id].deleted ? state.shows[id] : undefined;
+  const meta = res.data?.meta;
+  const d = res.data?.details;
+  const today = localDay();
+  const [sel, setSel] = useState<number | null>(null);
+  const [picker, setPicker] = useState(false);
+  const [menu, setMenu] = useState<EpisodeInfo | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+
+  const seasons = (meta?.seasons ?? tracked?.seasons ?? []).slice().sort((a, b) => (a.season || 999) - (b.season || 999));
+  const show = tracked ?? (meta ? { ...meta, addedAt: 0, updatedAt: 0, watched: {} } : undefined);
+  const nxt = show ? nextEpisode(show, today) : null;
+
+  useEffect(() => {
+    if (sel === null && seasons.length) setSel(nxt?.season ?? seasons.find((s) => s.season > 0)?.season ?? seasons[0].season);
+  }, [seasons.length, nxt?.season, sel]);
+
+  // Takip edilen dizinin bölüm listesi güncellendiyse kaydet
+  useEffect(() => {
+    if (tracked && meta && JSON.stringify(tracked.seasons) !== JSON.stringify(meta.seasons)) update((s, now) => upsertShow(s, meta, now));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [meta]);
+
+  const seasonData = useAsync(() => (sel === null ? Promise.resolve(null) : fetchSeason(id, sel)), [id, sel]);
+
+  if (res.error && !tracked) return <div className="page"><BackBar /><ErrorBox msg={res.error} /></div>;
+  if (!show) return <div className="page"><BackBar /><Loading /></div>;
+
+  const ensure = (fn: (s: AppState, now: number) => AppState) =>
+    update((s, now) => fn(s.shows[id] && !s.shows[id].deleted ? s : meta ? upsertShow(s, meta, now) : s, now));
+
+  const all = regularEpisodes(show);
+  const airedCount = all.filter((e) => e.airDate && e.airDate <= today).length;
+  const done = watchedCount(show);
+  const doneRegular = all.filter((e) => isWatched(show, e.season, e.episode)).length;
+  const pct = airedCount ? Math.min(100, Math.round((doneRegular / airedCount) * 100)) : 0;
+  const minutes = Object.values(show.watched).filter((m) => !m.deleted).reduce((a, m) => a + m.runtime, 0);
+  const cur = seasons.find((s) => s.season === sel);
+  const liveEps = seasonData.data?.season === sel ? seasonData.data.episodes : null;
+  const eps = liveEps ?? cur?.episodes ?? [];
+  const seasonAired = eps.filter((e) => e.airDate && e.airDate <= today);
+  const seasonDone = seasonAired.length > 0 && seasonAired.every((e) => isWatched(show, e.season, e.episode));
+  const backdrop = meta?.backdrop ?? tracked?.backdrop;
+
+  return (
+    <div className="page detail">
+      <div className="hero" style={backdrop ? { backgroundImage: `url(${img(backdrop, 'w1280')})` } : undefined}>
+        <BackBar />
+      </div>
+      <div className="dhead">
+        <Poster path={show.poster} alt={show.name} size="w500" />
+        <div>
+          <h1>{show.name}</h1>
+          <p className="meta">
+            {d?.first_air_date?.slice(0, 4)}{d && ' · '}{statusTr[show.status] ?? show.status}
+            {d?.networks?.[0] && ` · ${d.networks[0].name}`}
+          </p>
+          <p className="meta">{show.genres.join(', ')}</p>
+          {d && <p className="meta">{d.number_of_seasons} sezon · {d.number_of_episodes} bölüm{d.vote_average ? ` · TMDB ${d.vote_average.toFixed(1)}` : ''}</p>}
+        </div>
+      </div>
+
+      <div className="actions">
+        {tracked ? (
+          <button className="btn on" onClick={() => setConfirmRemove(true)}><Icon n="check" size={18} /> Takip ediliyor</button>
+        ) : (
+          <button className="btn primary" disabled={!meta} onClick={() => { ensure((s) => s); toast(`${show.name} takibe alındı`); }}><Icon n="plus" size={18} /> Takip et</button>
+        )}
+        <button className="btn" onClick={() => setPicker(true)}><Icon n="list" size={18} /> Listeye ekle</button>
+        {d?.external_ids?.imdb_id && <a className="btn" href={`https://www.imdb.com/title/${d.external_ids.imdb_id}/`} target="_blank" rel="noreferrer">IMDb</a>}
+      </div>
+
+      {(tracked || done > 0) && (
+        <div className="progress">
+          <div className="pbar"><span style={{ width: pct + '%' }} /></div>
+          <div className="pnums"><span><b>{doneRegular}</b> / {airedCount} bölüm</span><span>{formatDuration(minutes)} izlendi</span></div>
+          {nxt && <p className="muted">Sıradaki: <b>{epCode(nxt.season, nxt.episode)}</b> {nxt.name}</p>}
+          {!nxt && airedCount > 0 && doneRegular >= airedCount && <p className="ok">Yayınlanan tüm bölümleri izledin.</p>}
+        </div>
+      )}
+
+      {d?.overview && <p className="overview">{d.overview}</p>}
+
+      {tracked && (
+        <div className="rate">
+          <span>Puanın</span>
+          <Stars value={tracked.rating} onChange={(v) => update((s, now) => setShowExtras(s, id, { rating: v }, now))} />
+        </div>
+      )}
+      {tracked && <NoteBox value={tracked.note} onSave={(note) => update((s, now) => setShowExtras(s, id, { note }, now))} />}
+
+      <section>
+        <div className="tabs scroll" role="tablist">
+          {seasons.map((s) => (
+            <button key={s.season} role="tab" aria-selected={sel === s.season} className={sel === s.season ? 'tab on' : 'tab'} onClick={() => setSel(s.season)}>
+              {s.season === 0 ? 'Özel' : `Sezon ${s.season}`}
+            </button>
+          ))}
+        </div>
+        {cur && (
+          <div className="seasonbar">
+            <span>{eps.filter((e) => isWatched(show, e.season, e.episode)).length} / {eps.length} izlendi</span>
+            {seasonAired.length > 0 && (
+              <button className="btn small" onClick={() => {
+                ensure((s, now) => markSeason(s, id, cur.season, !seasonDone, now));
+                toast(seasonDone ? 'Sezon işaretleri kaldırıldı' : `${cur.season === 0 ? 'Özel bölümler' : `Sezon ${cur.season}`} izlendi`);
+              }}>{seasonDone ? 'İşaretleri kaldır' : 'Sezonu izledim'}</button>
+            )}
+          </div>
+        )}
+        <ol className="eps">
+          {eps.map((ep) => {
+            const w = isWatched(show, ep.season, ep.episode);
+            const aired = !!ep.airDate && ep.airDate <= today;
+            return (
+              <li key={ep.episode} className={w ? 'ep done' : 'ep'}>
+                {ep.still ? <img className="still" src={img(ep.still, 'w185')} alt="" loading="lazy" /> : <div className="still ph" />}
+                <div className="epinfo">
+                  <span className="code">{epCode(ep.season, ep.episode)}</span>
+                  <b>{ep.name || `${ep.episode}. Bölüm`}</b>
+                  <small>{fmtDate(ep.airDate)}{ep.runtime ? ` · ${ep.runtime} dk` : ''}</small>
+                  {ep.overview && <p>{ep.overview}</p>}
+                </div>
+                <div className="epbtns">
+                  <button className={w ? 'checkbtn on' : 'checkbtn'} disabled={!aired && !w} aria-pressed={w}
+                    aria-label={`${epCode(ep.season, ep.episode)} ${w ? 'izlenmedi yap' : 'izlendi yap'}`}
+                    title={aired ? '' : 'Henüz yayınlanmadı'}
+                    onClick={() => ensure((s, now) => markEpisode(s, id, ep.season, ep.episode, !w, now))}>
+                    <Icon n="check" size={22} />
+                  </button>
+                  {aired && ep.season > 0 && <button className="iconbtn" aria-label="Diğer seçenekler" onClick={() => setMenu(ep)}><Icon n="dots" size={20} /></button>}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+        {seasonData.loading && !eps.length && <Loading />}
+      </section>
+
+      {d?.credits?.cast?.length ? (
+        <section className="row">
+          <h2>Oyuncular</h2>
+          <div className="hscroll cast">
+            {d.credits.cast.slice(0, 15).map((c) => (
+              <div key={c.name + c.character} className="castm">
+                {c.profile_path ? <img src={img(c.profile_path, 'w185')} alt="" loading="lazy" /> : <div className="avatar">{c.name[0]}</div>}
+                <b>{c.name}</b><small>{c.character}</small>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
+      {d && <Row title="Bunları da sevebilirsin" items={recommendations(d, 'tv').slice(0, 15)} />}
+
+      {picker && <ListPicker item={{ type: 'tv', id, name: show.name, poster: show.poster }} onClose={() => setPicker(false)} />}
+      {menu && (
+        <Sheet title={`${epCode(menu.season, menu.episode)} · ${menu.name}`} onClose={() => setMenu(null)}>
+          <div className="picklist">
+            <button className="pick" onClick={() => {
+              ensure((s, now) => markUpTo(s, id, menu.season, menu.episode, now));
+              toast(`${epCode(menu.season, menu.episode)} dahil öncesi izlendi`);
+              setMenu(null);
+            }}><span>Buraya kadar izledim</span><small>Bu bölüm ve öncesindeki tüm bölümler</small></button>
+          </div>
+        </Sheet>
+      )}
+      {confirmRemove && (
+        <Sheet title="Takibi bırak?" onClose={() => setConfirmRemove(false)}>
+          <p>{show.name} ana sayfandan kalkar ve istatistiklerine sayılmaz. İzleme geçmişi saklanır; tekrar takip edersen geri gelir.</p>
+          <div className="actions">
+            <button className="btn danger" onClick={() => { update((s, now) => removeShow(s, id, now)); setConfirmRemove(false); toast('Takip bırakıldı'); }}>Takibi bırak</button>
+            <button className="btn" onClick={() => setConfirmRemove(false)}>Vazgeç</button>
+          </div>
+        </Sheet>
+      )}
+    </div>
+  );
+}
+
+export function BackBar() {
+  return (
+    <div className="backbar">
+      <button className="iconbtn glass" onClick={() => (history.length > 1 ? history.back() : (location.hash = '#/'))} aria-label="Geri"><Icon n="back" /></button>
+    </div>
+  );
+}
+
+export function NoteBox({ value, onSave }: { value?: string; onSave: (v: string) => void }) {
+  const [v, setV] = useState(value ?? '');
+  useEffect(() => setV(value ?? ''), [value]);
+  return (
+    <label className="note">
+      <span>Notun</span>
+      <textarea value={v} rows={2} placeholder="Kendine kısa bir not…" onChange={(e) => setV(e.target.value)} onBlur={() => v !== (value ?? '') && onSave(v)} />
+    </label>
+  );
+}
