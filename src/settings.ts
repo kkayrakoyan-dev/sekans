@@ -2,15 +2,16 @@ export interface Settings {
   tmdbKey: string;
   githubToken: string;
   gistId: string;
+  proxy: string;
 }
 
 const KEY = 'dt:settings';
 
 export function getSettings(): Settings {
   try {
-    return { tmdbKey: '', githubToken: '', gistId: '', ...JSON.parse(localStorage.getItem(KEY) || '{}') };
+    return { tmdbKey: '', githubToken: '', gistId: '', proxy: '', ...JSON.parse(localStorage.getItem(KEY) || '{}') };
   } catch {
-    return { tmdbKey: '', githubToken: '', gistId: '' };
+    return { tmdbKey: '', githubToken: '', gistId: '', proxy: '' };
   }
 }
 

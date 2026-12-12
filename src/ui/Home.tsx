@@ -24,7 +24,7 @@ export function Home() {
   const watching = queue.filter((q) => watchedCount(q.show) > 0);
   const soon = upcoming(shows, today, 14).slice(0, 8);
   const watchlist = Object.values(state.movies).filter((m) => !m.deleted && m.status === 'watchlist').sort((a, b) => b.addedAt - a.addedAt);
-  const noKey = !getSettings().tmdbKey;
+  const noKey = !getSettings().tmdbKey && !getSettings().proxy;
 
   const Ep = ({ q }: { q: (typeof queue)[number] }) => (
     <div className="next">

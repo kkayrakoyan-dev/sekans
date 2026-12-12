@@ -2,11 +2,13 @@ import type { EpisodeInfo, SeasonInfo } from '../core/types';
 import type { MovieMeta, ShowMeta } from '../core/store';
 import { getSettings } from '../settings';
 
-const API = 'https://api.themoviedb.org/3';
-const IMG = 'https://image.tmdb.org/t/p/';
+/** Aktarıcı (proxy) girildiyse TMDB'ye onun üzerinden gidilir; TMDB'nin engellendiği ağlar için. */
+const base = () => getSettings().proxy.trim().replace(/\/+$/, '');
+const apiRoot = () => (base() || 'https://api.themoviedb.org') + '/3';
+const imgRoot = () => (base() || 'https://image.tmdb.org') + '/t/p/';
 
 export const img = (path: string | null | undefined, size: 'w92' | 'w185' | 'w342' | 'w500' | 'w780' | 'w1280' | 'original' = 'w342') =>
-  path ? IMG + size + path : '';
+  path ? imgRoot() + size + path : '';
 
 export class TmdbError extends Error {}
 
@@ -14,11 +16,12 @@ const mem = new Map<string, unknown>();
 
 async function get<T>(path: string, params: Record<string, string | number> = {}, ttlMin = 60 * 6): Promise<T> {
   const key = getSettings().tmdbKey.trim();
-  if (!key) throw new TmdbError('TMDB anahtarı girilmemiş. Ayarlar sayfasından ekleyebilirsin.');
+  if (!key && !base()) throw new TmdbError('TMDB anahtarı girilmemiş. Ayarlar sayfasından ekleyebilirsin.');
   const bearer = key.startsWith('eyJ');
+  // Anahtar boşsa aktarıcı kendi anahtarını ekler
   const q = new URLSearchParams({ language: 'tr-TR', ...Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])) });
-  if (!bearer) q.set('api_key', key);
-  const url = `${API}${path}?${q}`;
+  if (key && !bearer) q.set('api_key', key);
+  const url = `${apiRoot()}${path}?${q}`;
   const ck = 'tmdb:' + path + '?' + q.toString().replace(/api_key=[^&]*/, '');
   if (mem.has(ck)) return mem.get(ck) as T;
   try {
@@ -27,9 +30,9 @@ async function get<T>(path: string, params: Record<string, string | number> = {}
   } catch { /* önbellek yok */ }
   let r: Response;
   try {
-    r = await fetch(url, bearer ? { headers: { Authorization: `Bearer ${key}` } } : undefined);
+    r = await fetch(url, key && bearer ? { headers: { Authorization: `Bearer ${key}` } } : undefined);
   } catch {
-    throw new TmdbError('TMDB’ye bağlanılamadı. İnternet bağlantını kontrol et.');
+    throw new TmdbError(base() ? 'Aktarıcıya bağlanılamadı. Ayarlardaki aktarıcı adresini kontrol et.' : 'TMDB’ye bağlanılamadı. İnternet bağlantını kontrol et; TMDB ağında engelliyse Ayarlar’dan bir aktarıcı adresi ekleyebilirsin.');
   }
   if (r.status === 401) throw new TmdbError('TMDB anahtarı geçersiz. Ayarlar sayfasından kontrol et.');
   if (!r.ok) throw new TmdbError(`TMDB hatası (${r.status})`);

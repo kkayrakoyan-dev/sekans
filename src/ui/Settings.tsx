@@ -10,6 +10,7 @@ export function Settings() {
   const [s, setS] = useState(getSettings);
   const [tmdb, setTmdb] = useState(s.tmdbKey);
   const [gh, setGh] = useState(s.githubToken);
+  const [proxy, setProxy] = useState(s.proxy);
   const [exportText, setExportText] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
 
@@ -59,6 +60,16 @@ export function Settings() {
           <button className="btn primary" onClick={saveTmdb}>Kaydet</button>
         </div>
         {s.tmdbKey && <p className="ok">Anahtar kayıtlı.</p>}
+      </section>
+
+      <section className="card2">
+        <h2>TMDB’ye ulaşılamıyorsa: aktarıcı</h2>
+        <p>Bazı internet sağlayıcıları TMDB’yi engelliyor. Bu durumda TMDB’ye senin yerine bağlanan ücretsiz bir Cloudflare aktarıcısı kurup adresini buraya yazabilirsin (kurulumu depodaki <code>aktarici/BENIOKU.md</code> dosyasında). Aktarıcıya anahtarı kaydettiysen yukarıdaki TMDB anahtarı alanını boş bırakabilirsin.</p>
+        <div className="inline">
+          <input value={proxy} onChange={(e) => setProxy(e.target.value)} placeholder="https://sekans-aktarici.….workers.dev" aria-label="Aktarıcı adresi" autoComplete="off" inputMode="url" />
+          <button className="btn primary" onClick={() => { setS(saveSettings({ proxy: proxy.trim() })); sessionStorage.clear(); toast(proxy.trim() ? 'Aktarıcı kaydedildi' : 'Aktarıcı kaldırıldı'); }}>Kaydet</button>
+        </div>
+        {s.proxy && <p className="ok">TMDB’ye aktarıcı üzerinden bağlanılıyor.</p>}
       </section>
 
       <section className="card2">

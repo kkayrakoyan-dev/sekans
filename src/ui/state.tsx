@@ -90,7 +90,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   // Takip edilen dizilerin yeni bölümlerini günde bir kez yenile
   useEffect(() => {
-    if (!getSettings().tmdbKey) return;
+    if (!getSettings().tmdbKey && !getSettings().proxy) return;
     const RK = 'dt:refreshed';
     let done: Record<string, number> = {};
     try { done = JSON.parse(localStorage.getItem(RK) || '{}'); } catch { /* yok */ }
