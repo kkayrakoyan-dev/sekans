@@ -1,4 +1,4 @@
-import { AppState, DEFAULT_MOVIE_RUNTIME, DEFAULT_TV_RUNTIME, ListItem, SeasonInfo, TrackedMovie, TrackedShow, epKey } from './types';
+import { AppState, DEFAULT_MOVIE_RUNTIME, DEFAULT_TV_RUNTIME, ListItem, SeasonInfo, TrackedMovie, TrackedShow, epKey, isRewatchKey } from './types';
 
 export const emptyState = (): AppState => ({ version: 1, shows: {}, movies: {}, lists: {}, updatedAt: 0 });
 
@@ -10,13 +10,14 @@ export const isWatched = (show: TrackedShow | undefined, s: number, e: number) =
   return !!m && !m.deleted;
 };
 
-export const watchedCount = (show: TrackedShow) => Object.values(show.watched).filter((m) => !m.deleted).length;
+/** İlk turda izlenen bölüm sayısı (tekrarlar hariç). */
+export const watchedCount = (show: TrackedShow) => Object.entries(show.watched).filter(([k, m]) => !m.deleted && !isRewatchKey(k)).length;
 
 export const showRuntime = (show: Pick<TrackedShow, 'avgRuntime'>) => (show.avgRuntime > 0 ? show.avgRuntime : DEFAULT_TV_RUNTIME);
 
 const touch = (state: AppState, now: number): AppState => ({ ...state, updatedAt: now });
 
-const withShow = (state: AppState, id: number, now: number, fn: (s: TrackedShow) => TrackedShow): AppState => {
+export const withShow = (state: AppState, id: number, now: number, fn: (s: TrackedShow) => TrackedShow): AppState => {
   const cur = state.shows[String(id)];
   if (!cur) return state;
   return touch({ ...state, shows: { ...state.shows, [id]: { ...fn(cur), updatedAt: now } } }, now);
@@ -36,7 +37,7 @@ export function removeShow(state: AppState, id: number, now: number): AppState {
   return withShow(state, id, now, (s) => ({ ...s, deleted: true }));
 }
 
-function epRuntime(show: TrackedShow, s: number, e: number): number {
+export function epRuntime(show: TrackedShow, s: number, e: number): number {
   const ep = show.seasons.find((x) => x.season === s)?.episodes.find((x) => x.episode === e);
   return ep?.runtime && ep.runtime > 0 ? ep.runtime : showRuntime(show);
 }
@@ -49,6 +50,8 @@ function applyMarks(show: TrackedShow, eps: Array<[number, number]>, watched: bo
       if (!w[k] || w[k].deleted) w[k] = { at: now, runtime: epRuntime(show, s, e) };
     } else if (w[k] && !w[k].deleted) {
       w[k] = { ...w[k], at: now, deleted: true };
+      // İlk izleme kalkınca o bölümün tekrarları da kalkar
+      for (const rk of Object.keys(w)) if (rk.startsWith(k + '@') && !w[rk].deleted) w[rk] = { ...w[rk], at: now, deleted: true };
     }
   }
   return { ...show, watched: w };
@@ -87,15 +90,20 @@ export function setMovie(state: AppState, meta: MovieMeta, status: TrackedMovie[
   const cur = state.movies[String(meta.id)];
   const runtime = meta.runtime > 0 ? meta.runtime : cur?.runtime || DEFAULT_MOVIE_RUNTIME;
   let next: TrackedMovie;
+  // İzlendi durumu kalkınca tekrar izlemeler de kalkar
+  const plays = cur?.plays && (status !== 'watched' || cur.deleted || cur.status !== 'watched')
+    ? Object.fromEntries(Object.entries(cur.plays).map(([k, p]) => [k, p.deleted ? p : { ...p, at: now, deleted: true }]))
+    : cur?.plays;
   if (status === null) {
     if (!cur) return state;
-    next = { ...cur, deleted: true, updatedAt: now };
+    next = { ...cur, plays, deleted: true, updatedAt: now };
   } else {
     next = {
       ...(cur ?? { addedAt: now }),
       ...meta,
       runtime,
       status,
+      plays,
       watchedAt: status === 'watched' ? (cur?.status === 'watched' && !cur.deleted ? cur.watchedAt : now) : undefined,
       deleted: false,
       updatedAt: now,

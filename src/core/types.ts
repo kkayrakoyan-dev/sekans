@@ -15,6 +15,11 @@ export interface SeasonInfo {
   episodes: EpisodeInfo[];
 }
 
+export interface Play {
+  at: number;
+  deleted?: boolean;
+}
+
 export interface WatchMark {
   at: number; // izlenme/değişiklik zamanı (ms)
   runtime: number; // dakika
@@ -46,6 +51,8 @@ export interface TrackedMovie {
   runtime: number;
   status: 'watched' | 'watchlist';
   watchedAt?: number;
+  /** İlk izlemeden sonraki tekrar izlemeler (anahtar: benzersiz kimlik). */
+  plays?: Record<string, Play>;
   addedAt: number;
   updatedAt: number;
   deleted?: boolean;
@@ -82,3 +89,5 @@ export const DEFAULT_TV_RUNTIME = 45;
 export const DEFAULT_MOVIE_RUNTIME = 100;
 
 export const epKey = (s: number, e: number) => `${s}-${e}`;
+/** Tekrar izlemeler "s-e@kimlik" anahtarıyla saklanır; ilk izleme "s-e". */
+export const isRewatchKey = (k: string) => k.includes('@');

@@ -1,4 +1,5 @@
-import { AppState } from './types';
+import { AppState, isRewatchKey } from './types';
+import { moviePlays } from './rewatch';
 
 export interface Stats {
   tvMinutes: number;
@@ -7,6 +8,7 @@ export interface Stats {
   movies: number;
   shows: number;
   watchlist: number;
+  rewatches: number;
   genres: [string, number][];
   monthly: { month: string; minutes: number }[];
 }
@@ -17,7 +19,7 @@ const monthOf = (ms: number) => {
 };
 
 export function computeStats(state: AppState): Stats {
-  let tvMinutes = 0, movieMinutes = 0, episodes = 0, movies = 0, shows = 0, watchlist = 0;
+  let tvMinutes = 0, movieMinutes = 0, episodes = 0, movies = 0, shows = 0, watchlist = 0, rewatches = 0;
   const genres = new Map<string, number>();
   const monthly = new Map<string, number>();
   const addGenres = (gs: string[], n: number) => gs.forEach((g) => genres.set(g, (genres.get(g) ?? 0) + n));
@@ -25,7 +27,9 @@ export function computeStats(state: AppState): Stats {
 
   for (const sh of Object.values(state.shows)) {
     if (sh.deleted) continue;
-    const marks = Object.values(sh.watched).filter((m) => !m.deleted);
+    const active = Object.entries(sh.watched).filter(([, m]) => !m.deleted);
+    const marks = active.map(([, m]) => m);
+    rewatches += active.filter(([k]) => isRewatchKey(k)).length;
     if (marks.length) shows++;
     for (const m of marks) { tvMinutes += m.runtime; episodes++; addMonth(m.at, m.runtime); }
     addGenres(sh.genres, marks.length);
@@ -33,10 +37,12 @@ export function computeStats(state: AppState): Stats {
   for (const mv of Object.values(state.movies)) {
     if (mv.deleted) continue;
     if (mv.status === 'watchlist') { watchlist++; continue; }
-    movies++; movieMinutes += mv.runtime; addGenres(mv.genres, 1); addMonth(mv.watchedAt ?? mv.updatedAt, mv.runtime);
+    const plays = moviePlays(mv);
+    movies++; rewatches += plays.length - 1; addGenres(mv.genres, plays.length);
+    for (const p of plays) { movieMinutes += mv.runtime; addMonth(p.at, mv.runtime); }
   }
   return {
-    tvMinutes, movieMinutes, episodes, movies, shows, watchlist,
+    tvMinutes, movieMinutes, episodes, movies, shows, watchlist, rewatches,
     genres: [...genres].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]),
     monthly: [...monthly].sort(([a], [b]) => a.localeCompare(b)).map(([month, minutes]) => ({ month, minutes })),
   };

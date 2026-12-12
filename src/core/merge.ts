@@ -1,4 +1,4 @@
-import { AppState, TrackedShow, WatchMark } from './types';
+import { AppState, Play, TrackedMovie, TrackedShow } from './types';
 
 type Stamped = { updatedAt: number };
 
@@ -13,7 +13,7 @@ function mergeRecord<T extends Stamped>(a: Record<string, T>, b: Record<string, 
   return out;
 }
 
-function mergeMarks(a: Record<string, WatchMark>, b: Record<string, WatchMark>) {
+function mergeMarks<T extends Play>(a: Record<string, T>, b: Record<string, T>) {
   const out = { ...a };
   for (const [k, v] of Object.entries(b)) {
     const cur = out[k];
@@ -28,12 +28,15 @@ const combineShow = (x: TrackedShow, y: TrackedShow, winner: TrackedShow): Track
   watched: mergeMarks(x.watched, y.watched),
 });
 
+const combineMovie = (x: TrackedMovie, y: TrackedMovie, winner: TrackedMovie): TrackedMovie =>
+  x.plays || y.plays ? { ...winner, plays: mergeMarks(x.plays ?? {}, y.plays ?? {}) } : winner;
+
 /** İki durumu birleştirir. Her öğede en yeni değişiklik kazanır; bölümler tek tek birleştirilir. */
 export function mergeStates(a: AppState, b: AppState): AppState {
   return {
     version: 1,
     shows: mergeRecord(a.shows, b.shows, combineShow),
-    movies: mergeRecord(a.movies, b.movies),
+    movies: mergeRecord(a.movies, b.movies, combineMovie),
     lists: mergeRecord(a.lists, b.lists),
     updatedAt: Math.max(a.updatedAt, b.updatedAt),
   };

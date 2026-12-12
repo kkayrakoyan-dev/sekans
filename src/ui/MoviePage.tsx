@@ -3,13 +3,15 @@ import { img, movieDetails, movieMeta, recommendations } from '../api/tmdb';
 import { useApp } from './state';
 import { setMovie, setMovieExtras } from '../core/store';
 import { formatDuration } from '../core/stats';
-import { ErrorBox, Icon, ListPicker, Loading, Poster, Row, Stars, fmtDate, useAsync } from './common';
+import { addMoviePlay, moviePlays, newId, removeMoviePlay } from '../core/rewatch';
+import { ErrorBox, Icon, ListPicker, Loading, Poster, Row, Sheet, Stars, fmtDate, useAsync } from './common';
 import { BackBar, NoteBox } from './ShowPage';
 
 export function MoviePage({ id }: { id: number }) {
   const { state, update, toast } = useApp();
   const res = useAsync(() => movieDetails(id), [id]);
   const [picker, setPicker] = useState(false);
+  const [confirmUnwatch, setConfirmUnwatch] = useState(false);
   const tracked = state.movies[id] && !state.movies[id].deleted ? state.movies[id] : undefined;
   const d = res.data;
 
@@ -17,6 +19,7 @@ export function MoviePage({ id }: { id: number }) {
   if (!d && !tracked) return <div className="page"><BackBar /><Loading /></div>;
 
   const meta = d ? movieMeta(d) : { id, title: tracked!.title, poster: tracked!.poster, genres: tracked!.genres, runtime: tracked!.runtime };
+  const plays = tracked ? moviePlays(tracked) : [];
   const set = (st: 'watched' | 'watchlist' | null, msg: string) => { update((s, now) => setMovie(s, meta, st, now)); toast(msg); };
 
   return (
@@ -34,7 +37,10 @@ export function MoviePage({ id }: { id: number }) {
 
       <div className="actions">
         {tracked?.status === 'watched' ? (
-          <button className="btn on" onClick={() => set(null, 'İzlendi işareti kaldırıldı')}><Icon n="check" size={18} /> İzledim</button>
+          <>
+            <button className="btn on" onClick={() => (plays.length > 1 ? setConfirmUnwatch(true) : set(null, 'İzlendi işareti kaldırıldı'))}><Icon n="check" size={18} /> İzledim</button>
+            <button className="btn" onClick={() => { update((s, now) => addMoviePlay(s, meta, now, newId())); toast(`${meta.title} bir kez daha izlendi`); }}><Icon n="sync" size={18} /> Bir kez daha izledim</button>
+          </>
         ) : (
           <button className="btn primary" onClick={() => set('watched', `${meta.title} izlendi`)}><Icon n="check" size={18} /> İzledim</button>
         )}
@@ -47,7 +53,20 @@ export function MoviePage({ id }: { id: number }) {
         {d?.imdb_id && <a className="btn" href={`https://www.imdb.com/title/${d.imdb_id}/`} target="_blank" rel="noreferrer">IMDb</a>}
       </div>
 
-      {tracked?.status === 'watched' && tracked.watchedAt && <p className="muted">{new Date(tracked.watchedAt).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' })} tarihinde izledin.</p>}
+      {plays.length === 1 && <p className="muted">{dt(plays[0].at)} tarihinde izledin.</p>}
+      {plays.length > 1 && (
+        <section>
+          <p className="ok">{plays.length} kez izledin</p>
+          <ol className="plays">
+            {plays.map((p, i) => (
+              <li key={p.id ?? 'ilk'}>
+                <span>{i + 1}. izleme · {dt(p.at)}</span>
+                {p.id && <button className="iconbtn" aria-label={`${dt(p.at)} tarihli izlemeyi sil`} onClick={() => { update((s, now) => removeMoviePlay(s, id, p.id!, now)); toast('İzleme silindi'); }}><Icon n="x" size={18} /></button>}
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
       {d?.overview && <p className="overview">{d.overview}</p>}
 
       {tracked && (
@@ -71,7 +90,18 @@ export function MoviePage({ id }: { id: number }) {
         </section>
       ) : null}
       {d && <Row title="Bunları da sevebilirsin" items={recommendations(d, 'movie').slice(0, 15)} />}
+      {confirmUnwatch && (
+        <Sheet title="İzlendi işareti kaldırılsın mı?" onClose={() => setConfirmUnwatch(false)}>
+          <p>Bu filmi {plays.length} kez izlemiş görünüyorsun. İşareti kaldırırsan bütün izlemeler silinir. Sadece birini silmek istiyorsan listedeki × düğmesini kullan.</p>
+          <div className="actions">
+            <button className="btn danger" onClick={() => { set(null, 'İzlendi işareti kaldırıldı'); setConfirmUnwatch(false); }}>Hepsini kaldır</button>
+            <button className="btn" onClick={() => setConfirmUnwatch(false)}>Vazgeç</button>
+          </div>
+        </Sheet>
+      )}
       {picker && <ListPicker item={{ type: 'movie', id, name: meta.title, poster: meta.poster }} onClose={() => setPicker(false)} />}
     </div>
   );
 }
+
+const dt = (ms: number) => new Date(ms).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });

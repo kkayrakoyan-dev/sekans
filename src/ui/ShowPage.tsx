@@ -4,6 +4,7 @@ import { useApp } from './state';
 import { isWatched, markEpisode, markSeason, markUpTo, removeShow, setShowExtras, upsertShow, watchedCount } from '../core/store';
 import { localDay, nextEpisode, regularEpisodes } from '../core/next';
 import { formatDuration } from '../core/stats';
+import { addRewatch, newId, playCount, removeRewatch, rewatchSeason, rewatchShow } from '../core/rewatch';
 import { ErrorBox, Icon, ListPicker, Loading, Poster, Row, Sheet, Stars, epCode, fmtDate, useAsync } from './common';
 import type { AppState, EpisodeInfo } from '../core/types';
 
@@ -18,6 +19,7 @@ export function ShowPage({ id }: { id: number }) {
   const [picker, setPicker] = useState(false);
   const [menu, setMenu] = useState<EpisodeInfo | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [confirmRewatch, setConfirmRewatch] = useState(false);
 
   const seasons = (meta?.seasons ?? tracked?.seasons ?? []).slice().sort((a, b) => (a.season || 999) - (b.season || 999));
   const show = tracked ?? (meta ? { ...meta, addedAt: 0, updatedAt: 0, watched: {} } : undefined);
@@ -47,6 +49,7 @@ export function ShowPage({ id }: { id: number }) {
   const doneRegular = all.filter((e) => isWatched(show, e.season, e.episode)).length;
   const pct = airedCount ? Math.min(100, Math.round((doneRegular / airedCount) * 100)) : 0;
   const minutes = Object.values(show.watched).filter((m) => !m.deleted).reduce((a, m) => a + m.runtime, 0);
+  const extraPlays = Object.entries(show.watched).filter(([k, m]) => k.includes('@') && !m.deleted).length;
   const cur = seasons.find((s) => s.season === sel);
   const liveEps = seasonData.data?.season === sel ? seasonData.data.episodes : null;
   const eps = liveEps ?? cur?.episodes ?? [];
@@ -79,13 +82,14 @@ export function ShowPage({ id }: { id: number }) {
           <button className="btn primary" disabled={!meta} onClick={() => { ensure((s) => s); toast(`${show.name} takibe alındı`); }}><Icon n="plus" size={18} /> Takip et</button>
         )}
         <button className="btn" onClick={() => setPicker(true)}><Icon n="list" size={18} /> Listeye ekle</button>
+        {tracked && doneRegular > 0 && <button className="btn" onClick={() => setConfirmRewatch(true)}><Icon n="sync" size={18} /> Baştan bir kez daha izledim</button>}
         {d?.external_ids?.imdb_id && <a className="btn" href={`https://www.imdb.com/title/${d.external_ids.imdb_id}/`} target="_blank" rel="noreferrer">IMDb</a>}
       </div>
 
       {(tracked || done > 0) && (
         <div className="progress">
           <div className="pbar"><span style={{ width: pct + '%' }} /></div>
-          <div className="pnums"><span><b>{doneRegular}</b> / {airedCount} bölüm</span><span>{formatDuration(minutes)} izlendi</span></div>
+          <div className="pnums"><span><b>{doneRegular}</b> / {airedCount} bölüm</span><span>{formatDuration(minutes)} izlendi{extraPlays > 0 ? ` · ${extraPlays} tekrar dahil` : ''}</span></div>
           {nxt && <p className="muted">Sıradaki: <b>{epCode(nxt.season, nxt.episode)}</b> {nxt.name}</p>}
           {!nxt && airedCount > 0 && doneRegular >= airedCount && <p className="ok">Yayınlanan tüm bölümleri izledin.</p>}
         </div>
@@ -113,22 +117,31 @@ export function ShowPage({ id }: { id: number }) {
           <div className="seasonbar">
             <span>{eps.filter((e) => isWatched(show, e.season, e.episode)).length} / {eps.length} izlendi</span>
             {seasonAired.length > 0 && (
-              <button className="btn small" onClick={() => {
-                ensure((s, now) => markSeason(s, id, cur.season, !seasonDone, now));
-                toast(seasonDone ? 'Sezon işaretleri kaldırıldı' : `${cur.season === 0 ? 'Özel bölümler' : `Sezon ${cur.season}`} izlendi`);
-              }}>{seasonDone ? 'İşaretleri kaldır' : 'Sezonu izledim'}</button>
+              <span className="sbtns">
+                {seasonDone && (
+                  <button className="btn small" onClick={() => {
+                    ensure((s, now) => rewatchSeason(s, id, cur.season, today, now, newId()));
+                    toast(`${cur.season === 0 ? 'Özel bölümler' : `Sezon ${cur.season}`} bir kez daha izlendi`);
+                  }}><Icon n="sync" size={16} /> Bir kez daha</button>
+                )}
+                <button className="btn small" onClick={() => {
+                  ensure((s, now) => markSeason(s, id, cur.season, !seasonDone, now));
+                  toast(seasonDone ? 'Sezon işaretleri kaldırıldı' : `${cur.season === 0 ? 'Özel bölümler' : `Sezon ${cur.season}`} izlendi`);
+                }}>{seasonDone ? 'İşaretleri kaldır' : 'Sezonu izledim'}</button>
+              </span>
             )}
           </div>
         )}
         <ol className="eps">
           {eps.map((ep) => {
             const w = isWatched(show, ep.season, ep.episode);
+            const plays = playCount(show, ep.season, ep.episode);
             const aired = !!ep.airDate && ep.airDate <= today;
             return (
               <li key={ep.episode} className={w ? 'ep done' : 'ep'}>
                 {ep.still ? <img className="still" src={img(ep.still, 'w185')} alt="" loading="lazy" /> : <div className="still ph" />}
                 <div className="epinfo">
-                  <span className="code">{epCode(ep.season, ep.episode)}</span>
+                  <span className="code">{epCode(ep.season, ep.episode)}{plays > 1 && <span className="times" title={`${plays} kez izlendi`}>×{plays}</span>}</span>
                   <b>{ep.name || `${ep.episode}. Bölüm`}</b>
                   <small>{fmtDate(ep.airDate)}{ep.runtime ? ` · ${ep.runtime} dk` : ''}</small>
                   {ep.overview && <p>{ep.overview}</p>}
@@ -140,7 +153,7 @@ export function ShowPage({ id }: { id: number }) {
                     onClick={() => ensure((s, now) => markEpisode(s, id, ep.season, ep.episode, !w, now))}>
                     <Icon n="check" size={22} />
                   </button>
-                  {aired && ep.season > 0 && <button className="iconbtn" aria-label="Diğer seçenekler" onClick={() => setMenu(ep)}><Icon n="dots" size={20} /></button>}
+                  {aired && (ep.season > 0 || w) && <button className="iconbtn" aria-label="Diğer seçenekler" onClick={() => setMenu(ep)}><Icon n="dots" size={20} /></button>}
                 </div>
               </li>
             );
@@ -168,11 +181,36 @@ export function ShowPage({ id }: { id: number }) {
       {menu && (
         <Sheet title={`${epCode(menu.season, menu.episode)} · ${menu.name}`} onClose={() => setMenu(null)}>
           <div className="picklist">
-            <button className="pick" onClick={() => {
-              ensure((s, now) => markUpTo(s, id, menu.season, menu.episode, now));
-              toast(`${epCode(menu.season, menu.episode)} dahil öncesi izlendi`);
-              setMenu(null);
-            }}><span>Buraya kadar izledim</span><small>Bu bölüm ve öncesindeki tüm bölümler</small></button>
+            {isWatched(show, menu.season, menu.episode) && (
+              <button className="pick" onClick={() => {
+                update((s, now) => addRewatch(s, id, menu.season, menu.episode, now, newId()));
+                toast(`${epCode(menu.season, menu.episode)} bir kez daha izlendi`);
+                setMenu(null);
+              }}><span>Bu bölümü bir kez daha izledim</span><small>Şu an {playCount(show, menu.season, menu.episode)} kez izlenmiş</small></button>
+            )}
+            {playCount(show, menu.season, menu.episode) > 1 && (
+              <button className="pick" onClick={() => {
+                update((s, now) => removeRewatch(s, id, menu.season, menu.episode, now));
+                toast('Son tekrar izleme geri alındı');
+                setMenu(null);
+              }}><span>Son tekrar izlemeyi geri al</span><small>Yanlışlıkla eklediysen</small></button>
+            )}
+            {menu.season > 0 && (
+              <button className="pick" onClick={() => {
+                ensure((s, now) => markUpTo(s, id, menu.season, menu.episode, now));
+                toast(`${epCode(menu.season, menu.episode)} dahil öncesi izlendi`);
+                setMenu(null);
+              }}><span>Buraya kadar izledim</span><small>Bu bölüm ve öncesindeki tüm bölümler</small></button>
+            )}
+          </div>
+        </Sheet>
+      )}
+      {confirmRewatch && (
+        <Sheet title="Diziyi baştan bir kez daha izledin mi?" onClose={() => setConfirmRewatch(false)}>
+          <p>{show.name} dizisinde izlediğin {doneRegular} bölümün her birine bir izleme daha eklenir ve süreleri istatistiklerine sayılır. Henüz izlemediğin bölümler ve özel bölümler etkilenmez, ilk turdaki yerin değişmez. Tek tek geri almak istersen bölümlerin ⋯ menüsünü kullanabilirsin.</p>
+          <div className="actions">
+            <button className="btn primary" onClick={() => { update((s, now) => rewatchShow(s, id, today, now, newId())); setConfirmRewatch(false); toast(`${show.name} bir kez daha izlendi`); }}>Evet, ekle</button>
+            <button className="btn" onClick={() => setConfirmRewatch(false)}>Vazgeç</button>
           </div>
         </Sheet>
       )}

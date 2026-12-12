@@ -63,6 +63,7 @@ export function Profile() {
         <div><b>{st.episodes.toLocaleString('tr-TR')}</b><small>bölüm</small></div>
         <div><b>{st.shows}</b><small>dizi</small></div>
         <div><b>{st.movies}</b><small>film</small></div>
+        <div><b>{st.rewatches}</b><small>tekrar</small></div>
         <div><b>{st.watchlist}</b><small>izlenecek</small></div>
       </div>
 
