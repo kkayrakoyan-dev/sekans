@@ -39,6 +39,8 @@ export interface TrackedShow {
   deleted?: boolean;
   rating?: number;
   note?: string;
+  /** Kullanıcı "Yarıda bıraktım" dediyse true. */
+  dropped?: boolean;
   watched: Record<string, WatchMark>; // anahtar "s-e"
   seasons: SeasonInfo[];
 }
@@ -53,11 +55,19 @@ export interface TrackedMovie {
   watchedAt?: number;
   /** İlk izlemeden sonraki tekrar izlemeler (anahtar: benzersiz kimlik). */
   plays?: Record<string, Play>;
+  /** TMDB serisi; null = serisi yok, undefined = henüz bakılmadı. */
+  collection?: CollectionRef | null;
   addedAt: number;
   updatedAt: number;
   deleted?: boolean;
   rating?: number;
   note?: string;
+}
+
+export interface CollectionRef {
+  id: number;
+  name: string;
+  poster: string | null;
 }
 
 export interface ListItem {

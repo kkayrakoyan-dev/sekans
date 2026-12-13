@@ -1,23 +1,31 @@
 import { useState } from 'react';
 import { useApp } from './state';
 import { createList, deleteList, removeFromList, renameList, watchedCount } from '../core/store';
-import { localDay, remainingAired } from '../core/next';
-import { Card, Icon, Poster, Sheet, go } from './common';
-import type { TrackedShow } from '../core/types';
+import { localDay } from '../core/next';
+import { groupCollections, libraryGenres, showCategory, type ShowCategory } from '../core/library';
+import { FRANCHISES, franchiseItems, type Franchise } from '../api/catalog';
+import { useSetProgress } from './Browse';
+import { Card, Icon, Poster, Sheet, go, useAsync } from './common';
 
-type ShowFilter = 'watching' | 'notstarted' | 'uptodate' | 'all';
+type ShowFilter = ShowCategory | 'all';
+const TKEY = 'dt:listsTab';
 
 export function Lists() {
   const { state, update, toast } = useApp();
   const [name, setName] = useState('');
   const [creating, setCreating] = useState(false);
-  const [tab, setTab] = useState<'shows' | 'movies' | 'lists'>('shows');
+  const [tab, setTabState] = useState<'shows' | 'movies' | 'sets' | 'lists'>(() => (sessionStorage.getItem(TKEY) as 'shows') || 'shows');
+  const setTab = (t: typeof tab) => { setTabState(t); try { sessionStorage.setItem(TKEY, t); } catch { /* yok */ } };
+  const [genre, setGenre] = useState('');
   const [sf, setSf] = useState<ShowFilter>('watching');
   const today = localDay();
   const shows = Object.values(state.shows).filter((s) => !s.deleted);
-  const cat = (s: TrackedShow): ShowFilter => (watchedCount(s) === 0 ? 'notstarted' : remainingAired(s, today) === 0 ? 'uptodate' : 'watching');
-  const fShows = shows.filter((s) => sf === 'all' || cat(s) === sf).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
-  const movies = Object.values(state.movies).filter((m) => !m.deleted);
+  const cat = (s: (typeof shows)[number]) => showCategory(s, today);
+  const byGenre = <T extends { genres: string[] }>(x: T) => !genre || x.genres.includes(genre);
+  const fShows = shows.filter((s) => (sf === 'all' || cat(s) === sf) && byGenre(s)).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+  const movies = Object.values(state.movies).filter((m) => !m.deleted && byGenre(m));
+  const genres = tab === 'shows' || tab === 'movies' ? libraryGenres(state, tab === 'shows' ? 'tv' : 'movie') : [];
+  const sets = groupCollections(state);
   const watched = movies.filter((m) => m.status === 'watched').sort((a, b) => (b.watchedAt ?? 0) - (a.watchedAt ?? 0));
   const wl = movies.filter((m) => m.status === 'watchlist').sort((a, b) => b.addedAt - a.addedAt);
   const lists = Object.values(state.lists).filter((l) => !l.deleted).sort((a, b) => a.createdAt - b.createdAt);
@@ -25,17 +33,26 @@ export function Lists() {
   return (
     <div className="page">
       <header className="pagehead"><h1>Listeler</h1></header>
-      <div className="seg" role="tablist">
-        {([['shows', 'Diziler'], ['movies', 'Filmler'], ['lists', 'Listelerim']] as const).map(([k, l]) => (
-          <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>
+      <div className="seg four" role="tablist">
+        {([['shows', 'Diziler'], ['movies', 'Filmler'], ['sets', 'Koleksiyon'], ['lists', 'Listelerim']] as const).map(([k, l]) => (
+          <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => { setTab(k); setGenre(''); }}>{l}</button>
         ))}
       </div>
+      {genres.length > 1 && (
+        <div className="filterrow">
+          <select value={genre} onChange={(e) => setGenre(e.target.value)} aria-label="Türe göre süz">
+            <option value="">Tüm türler</option>
+            {genres.map((g) => <option key={g} value={g}>{g}</option>)}
+          </select>
+          {genre && <button className="chip" onClick={() => setGenre('')}>Temizle</button>}
+        </div>
+      )}
 
       {tab === 'shows' && (
         <>
           <div className="chips">
-            {([['watching', 'İzliyorum'], ['notstarted', 'Başlamadım'], ['uptodate', 'Güncel / bitti'], ['all', 'Hepsi']] as const).map(([k, l]) => (
-              <button key={k} className={sf === k ? 'chip on' : 'chip'} onClick={() => setSf(k)}>{l} <small>{k === 'all' ? shows.length : shows.filter((s) => cat(s) === k).length}</small></button>
+            {([['watching', 'İzliyorum'], ['notstarted', 'Başlamadım'], ['uptodate', 'Güncel / bitti'], ['dropped', 'Yarıda bıraktım'], ['all', 'Hepsi']] as const).map(([k, l]) => (
+              <button key={k} className={sf === k ? 'chip on' : 'chip'} onClick={() => setSf(k)}>{l} <small>{shows.filter((s) => (k === 'all' || cat(s) === k) && byGenre(s)).length}</small></button>
             ))}
           </div>
           {!fShows.length && <p className="muted">Burada dizi yok.</p>}
@@ -50,6 +67,23 @@ export function Lists() {
           <div className="grid">{wl.map((m) => <Card key={m.id} r={{ type: 'movie', id: m.id, title: m.title, poster: m.poster }} />)}</div>
           <h2>İzlediklerim <small className="muted">{watched.length}</small></h2>
           <div className="grid">{watched.map((m) => <Card key={m.id} r={{ type: 'movie', id: m.id, title: m.title, poster: m.poster }} badge={m.rating ? <>{m.rating}<Icon n="star" size={12} /></> : null} />)}</div>
+        </>
+      )}
+
+      {tab === 'sets' && (
+        <>
+          <h2>Evrenler</h2>
+          <div className="sets">{FRANCHISES.map((f) => <UniverseCard key={f.key} f={f} />)}</div>
+          <h2>Serilerin</h2>
+          {!sets.length && <p className="muted">İzlediğin ya da izleyeceğin filmler bir seriye aitse (Harry Potter, Yüzüklerin Efendisi…) burada kendiliğinden toplanır.</p>}
+          <div className="sets">
+            {sets.map((c) => (
+              <a key={c.id} className="setcard" href={`#/koleksiyon/${c.id}`}>
+                <div className="stack3">{c.posters.slice(0, 3).map((p, i) => <Poster key={i} path={p} alt={c.name} size="w185" />)}</div>
+                <div><b>{c.name}</b><small>Kitaplığında {c.total} film · {c.watched} izlendi</small></div>
+              </a>
+            ))}
+          </div>
         </>
       )}
 
@@ -127,5 +161,24 @@ export function ListPage({ id }: { id: string }) {
         </Sheet>
       )}
     </div>
+  );
+}
+
+function UniverseCard({ f }: { f: Franchise }) {
+  const res = useAsync(() => franchiseItems(f), [f.key]);
+  const prog = useSetProgress(res.data);
+  if (res.data && !res.data.length) return null;
+  const pct = prog && prog.total ? Math.round((prog.watched / prog.total) * 100) : 0;
+  return (
+    <a className="setcard universe" href={`#/evren/${f.key}`}>
+      <div className="stack3">
+        {res.data ? res.data.filter((r) => r.poster).slice(0, 3).map((r) => <Poster key={r.type + r.id} path={r.poster} alt={r.title} size="w185" />) : <div className="poster ph" />}
+      </div>
+      <div>
+        <b>{f.name}</b>
+        <small>{prog ? `${prog.watched} / ${prog.total} izlendi` : res.error ? 'Yüklenemedi' : 'Yükleniyor…'}</small>
+        {prog && <div className="pbar"><span style={{ width: pct + '%' }} /></div>}
+      </div>
+    </a>
   );
 }

@@ -67,6 +67,13 @@ export function MoviePage({ id }: { id: number }) {
           </ol>
         </section>
       )}
+      {d?.belongs_to_collection && (
+        <a className="setlink" href={`#/koleksiyon/${d.belongs_to_collection.id}`}>
+          <Poster path={d.belongs_to_collection.poster_path} alt="" size="w185" />
+          <span><small>Bu film bir serinin parçası</small><b>{d.belongs_to_collection.name}</b></span>
+          <Icon n="back" size={18} />
+        </a>
+      )}
       {d?.overview && <p className="overview">{d.overview}</p>}
 
       {tracked && (

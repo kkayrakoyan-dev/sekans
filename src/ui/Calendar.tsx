@@ -7,7 +7,7 @@ import type { EpisodeInfo, TrackedShow } from '../core/types';
 export function Calendar() {
   const { state } = useApp();
   const today = localDay();
-  const shows = Object.values(state.shows).filter((s) => !s.deleted);
+  const shows = Object.values(state.shows).filter((s) => !s.deleted && !s.dropped);
   const items = upcoming(shows, addDays(today, -1), 91);
 
   // Son 7 günde yayınlanıp izlenmemiş olanlar

@@ -4,6 +4,7 @@ import { useApp } from './state';
 import { isWatched, markEpisode, markSeason, markUpTo, removeShow, setShowExtras, upsertShow, watchedCount } from '../core/store';
 import { localDay, nextEpisode, regularEpisodes } from '../core/next';
 import { formatDuration } from '../core/stats';
+import { finishShow, setDropped } from '../core/library';
 import { addRewatch, newId, playCount, removeRewatch, rewatchSeason, rewatchShow } from '../core/rewatch';
 import { ErrorBox, Icon, ListPicker, Loading, Poster, Row, Sheet, Stars, epCode, fmtDate, useAsync } from './common';
 import type { AppState, EpisodeInfo } from '../core/types';
@@ -20,6 +21,8 @@ export function ShowPage({ id }: { id: number }) {
   const [menu, setMenu] = useState<EpisodeInfo | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [confirmRewatch, setConfirmRewatch] = useState(false);
+  const [confirmFinish, setConfirmFinish] = useState(false);
+  const [more, setMore] = useState(false);
 
   const seasons = (meta?.seasons ?? tracked?.seasons ?? []).slice().sort((a, b) => (a.season || 999) - (b.season || 999));
   const show = tracked ?? (meta ? { ...meta, addedAt: 0, updatedAt: 0, watched: {} } : undefined);
@@ -81,10 +84,16 @@ export function ShowPage({ id }: { id: number }) {
         ) : (
           <button className="btn primary" disabled={!meta} onClick={() => { ensure((s) => s); toast(`${show.name} takibe alındı`); }}><Icon n="plus" size={18} /> Takip et</button>
         )}
+        {meta && airedCount > doneRegular && <button className="btn" onClick={() => setConfirmFinish(true)}><Icon n="check" size={18} /> Bitirdim</button>}
         <button className="btn" onClick={() => setPicker(true)}><Icon n="list" size={18} /> Listeye ekle</button>
-        {tracked && doneRegular > 0 && <button className="btn" onClick={() => setConfirmRewatch(true)}><Icon n="sync" size={18} /> Baştan bir kez daha izledim</button>}
-        {d?.external_ids?.imdb_id && <a className="btn" href={`https://www.imdb.com/title/${d.external_ids.imdb_id}/`} target="_blank" rel="noreferrer">IMDb</a>}
+        <button className="iconbtn bordered" onClick={() => setMore(true)} aria-label="Diğer seçenekler"><Icon n="dots" /></button>
       </div>
+      {tracked?.dropped && (
+        <div className="dropped">
+          <span>Bu diziyi yarıda bıraktın. Ana ekranda görünmüyor.</span>
+          <button className="btn small" onClick={() => { update((s, now) => setDropped(s, id, false, now)); toast('Tekrar izliyorum olarak işaretlendi'); }}>Devam ediyorum</button>
+        </div>
+      )}
 
       {(tracked || done > 0) && (
         <div className="progress">
@@ -202,6 +211,42 @@ export function ShowPage({ id }: { id: number }) {
                 setMenu(null);
               }}><span>Buraya kadar izledim</span><small>Bu bölüm ve öncesindeki tüm bölümler</small></button>
             )}
+          </div>
+        </Sheet>
+      )}
+      {more && (
+        <Sheet title={show.name} onClose={() => setMore(false)}>
+          <div className="picklist">
+            {tracked && !tracked.dropped && (
+              <button className="pick" onClick={() => { update((s, now) => setDropped(s, id, true, now)); setMore(false); toast('Yarıda bıraktıklarına taşındı'); }}>
+                <span>Yarıda bıraktım</span><small>Ana ekrandan kalkar; izleme geçmişin ve istatistiklerin kalır</small>
+              </button>
+            )}
+            {tracked?.dropped && (
+              <button className="pick" onClick={() => { update((s, now) => setDropped(s, id, false, now)); setMore(false); toast('Tekrar izliyorum olarak işaretlendi'); }}>
+                <span>Devam ediyorum</span><small>Yeniden ana ekranda görünür</small>
+              </button>
+            )}
+            {tracked && doneRegular > 0 && (
+              <button className="pick" onClick={() => { setMore(false); setConfirmRewatch(true); }}>
+                <span>Baştan bir kez daha izledim</span><small>İzlediğin bölümlere birer izleme ekler</small>
+              </button>
+            )}
+            {d?.external_ids?.imdb_id && (
+              <a className="pick" href={`https://www.imdb.com/title/${d.external_ids.imdb_id}/`} target="_blank" rel="noreferrer"><span>IMDb’de aç</span><small>imdb.com</small></a>
+            )}
+            {tracked && (
+              <button className="pick" onClick={() => { setMore(false); setConfirmRemove(true); }}><span>Takibi bırak</span><small>Kitaplığından kaldırır</small></button>
+            )}
+          </div>
+        </Sheet>
+      )}
+      {confirmFinish && meta && (
+        <Sheet title="Diziyi bitirdin mi?" onClose={() => setConfirmFinish(false)}>
+          <p>{show.name} dizisinin yayınlanmış {airedCount} bölümünün hepsi izlendi olarak işaretlenir ({airedCount - doneRegular} bölüm eklenecek). Özel bölümler ve henüz yayınlanmamış bölümler etkilenmez.</p>
+          <div className="actions">
+            <button className="btn primary" onClick={() => { update((s, now) => finishShow(s, meta, today, now)); setConfirmFinish(false); toast(`${show.name} bitti olarak işaretlendi`); }}>Evet, bitirdim</button>
+            <button className="btn" onClick={() => setConfirmFinish(false)}>Vazgeç</button>
           </div>
         </Sheet>
       )}

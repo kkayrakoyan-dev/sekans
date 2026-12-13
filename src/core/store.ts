@@ -3,7 +3,7 @@ import { AppState, DEFAULT_MOVIE_RUNTIME, DEFAULT_TV_RUNTIME, ListItem, SeasonIn
 export const emptyState = (): AppState => ({ version: 1, shows: {}, movies: {}, lists: {}, updatedAt: 0 });
 
 export type ShowMeta = Pick<TrackedShow, 'id' | 'name' | 'poster' | 'genres' | 'status' | 'avgRuntime' | 'seasons'> & { backdrop?: string | null };
-export type MovieMeta = Pick<TrackedMovie, 'id' | 'title' | 'poster' | 'genres' | 'runtime'>;
+export type MovieMeta = Pick<TrackedMovie, 'id' | 'title' | 'poster' | 'genres' | 'runtime'> & { collection?: TrackedMovie['collection'] };
 
 export const isWatched = (show: TrackedShow | undefined, s: number, e: number) => {
   const m = show?.watched[epKey(s, e)];

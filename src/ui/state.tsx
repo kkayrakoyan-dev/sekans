@@ -4,7 +4,8 @@ import { emptyState, upsertShow } from '../core/store';
 import { mergeStates } from '../core/merge';
 import { findOrCreateGist, pullGist, pushGist } from '../api/gist';
 import { getSettings, saveSettings } from '../settings';
-import { fetchShowMeta } from '../api/tmdb';
+import { collectionOf, fetchShowMeta, movieDetails } from '../api/tmdb';
+import { setMovieCollection } from '../core/library';
 
 const KEY = 'dt:state';
 
@@ -108,6 +109,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
           if (before && sig(before) !== sig(meta)) update((s, now) => upsertShow(s, meta, now));
           done[sh.id] = Date.now();
           localStorage.setItem(RK, JSON.stringify(done));
+        } catch { return; }
+      }
+      // Eski filmlerin seri bilgisini bir kerelik tamamla
+      const missing = Object.values(stateRef.current.movies).filter((m) => !m.deleted && m.collection === undefined);
+      for (const m of missing.slice(0, 40)) {
+        if (cancelled) return;
+        try {
+          const c = collectionOf(await movieDetails(m.id));
+          setState((s) => setMovieCollection(s, m.id, c));
         } catch { return; }
       }
     })();

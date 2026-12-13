@@ -1,4 +1,4 @@
-import type { EpisodeInfo, SeasonInfo } from '../core/types';
+import type { CollectionRef, EpisodeInfo, SeasonInfo } from '../core/types';
 import type { MovieMeta, ShowMeta } from '../core/store';
 import { getSettings } from '../settings';
 
@@ -113,6 +113,7 @@ export interface MovieDetails {
   id: number; title: string; original_title: string; overview: string; poster_path: string | null; backdrop_path: string | null;
   release_date: string; runtime: number | null; genres: { name: string }[]; vote_average: number; tagline?: string;
   imdb_id?: string | null; credits?: { cast: Cast[] }; recommendations?: { results: RawItem[] };
+  belongs_to_collection?: { id: number; name: string; poster_path: string | null } | null;
 }
 
 export const tvDetails = (id: number) => get<TvDetails>(`/tv/${id}`, { append_to_response: 'external_ids,credits,recommendations' }, 60);
@@ -161,9 +162,57 @@ export async function fetchShowMeta(id: number): Promise<{ meta: ShowMeta; detai
   };
 }
 
+export const collectionOf = (d: MovieDetails): CollectionRef | null =>
+  d.belongs_to_collection ? { id: d.belongs_to_collection.id, name: d.belongs_to_collection.name, poster: d.belongs_to_collection.poster_path } : null;
+
 export const movieMeta = (d: MovieDetails): MovieMeta => ({
   id: d.id, title: d.title || d.original_title, poster: d.poster_path, genres: d.genres.map((g) => g.name), runtime: d.runtime ?? 0,
+  collection: collectionOf(d),
 });
+
+/* ---------- seriler, evrenler, kategoriler ---------- */
+
+export interface CollectionDetails { id: number; name: string; overview: string; poster_path: string | null; backdrop_path: string | null; parts: RawItem[] }
+
+export async function collection(id: number) {
+  const d = await get<CollectionDetails>(`/collection/${id}`, {}, 60 * 24);
+  const parts = [...d.parts].sort((a, b) => (a.release_date || '9999').localeCompare(b.release_date || '9999')).map((r) => toResult(r, 'movie'));
+  return { ...d, items: parts, dates: Object.fromEntries(d.parts.map((p) => [p.id, p.release_date || ''])) };
+}
+
+interface Paged { results: RawItem[]; total_pages: number }
+
+export async function discover(type: 'tv' | 'movie', params: Record<string, string | number>, page = 1) {
+  const d = await get<Paged>(`/discover/${type}`, { include_adult: 'false', ...params, page }, 60 * 6);
+  return { items: d.results.map((r) => toResult(r, type)), more: page < Math.min(d.total_pages, 500) };
+}
+
+/** Etiket adından TMDB etiket kimliğini bulur (tam eşleşme öncelikli). */
+export async function keywordId(name: string): Promise<number | null> {
+  const d = await get<{ results: { id: number; name: string }[] }>('/search/keyword', { query: name, language: 'en-US' }, 60 * 24 * 7);
+  const n = name.toLowerCase();
+  return (d.results.find((k) => k.name.toLowerCase() === n) ?? d.results.find((k) => k.name.toLowerCase().startsWith(n)))?.id ?? null;
+}
+
+/** Seri adından TMDB seri kimliğini bulur. */
+export async function collectionId(name: string): Promise<number | null> {
+  const d = await get<{ results: { id: number; name: string }[] }>('/search/collection', { query: name, language: 'en-US' }, 60 * 24 * 7);
+  const n = name.toLowerCase();
+  const hits = d.results.filter((c) => c.name.toLowerCase().startsWith(n)).sort((a, b) => a.name.length - b.name.length);
+  return hits[0]?.id ?? null;
+}
+
+/** Bir etiketin tüm yapımlarını çıkış sırasıyla getirir (en fazla 3 sayfa). */
+export async function byKeyword(type: 'tv' | 'movie', kw: number): Promise<SearchResult[]> {
+  const sort = type === 'movie' ? 'primary_release_date.asc' : 'first_air_date.asc';
+  const out: SearchResult[] = [];
+  for (let p = 1; p <= 3; p++) {
+    const r = await discover(type, { with_keywords: kw, sort_by: sort }, p);
+    out.push(...r.items);
+    if (!r.more) break;
+  }
+  return out;
+}
 
 export const statusTr: Record<string, string> = {
   'Returning Series': 'Devam ediyor', Ended: 'Bitti', Canceled: 'İptal edildi', 'In Production': 'Yapımda', Planned: 'Planlandı', Pilot: 'Pilot',

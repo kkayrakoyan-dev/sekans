@@ -9,7 +9,8 @@ import { getSettings } from '../settings';
 export function Home() {
   const { state, update, toast } = useApp();
   const today = localDay();
-  const shows = Object.values(state.shows).filter((s) => !s.deleted);
+  const shows = Object.values(state.shows).filter((s) => !s.deleted && !s.dropped);
+  const anyShows = Object.values(state.shows).some((s) => !s.deleted);
 
   const queue = useMemo(() => shows
     .map((show) => ({ show, ep: nextEpisode(show, today), left: remainingAired(show, today) }))
@@ -56,7 +57,7 @@ export function Home() {
         </div>
       )}
 
-      {!noKey && !shows.length && !watchlist.length && (
+      {!noKey && !anyShows && !watchlist.length && (
         <div className="welcome">
           <h2>Listen boş</h2>
           <p>İzlediğin dizileri ve filmleri ekleyerek başla. Bölümleri tek tek işaretledikçe istatistiklerin burada birikir.</p>

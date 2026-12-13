@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { search, trending, popular, topRated, type SearchResult } from '../api/tmdb';
+import { CATEGORIES } from '../api/catalog';
 import { Card, ErrorBox, Icon, Loading, Row, useAsync, useTrackedBadge } from './common';
 
 const SKEY = 'dt:lastSearch';
@@ -49,6 +50,9 @@ export function Discover() {
         <ErrorBox msg={lists.error} />
       ) : (
         <>
+          <div className="cats scroll" aria-label="Kategoriler">
+            {CATEGORIES.map((c) => <a key={c.key} className="chip" href={`#/kategori/${c.key}`}>{c.label}</a>)}
+          </div>
           <Row title="Bu hafta trend diziler" items={lists.data?.tt} />
           <Row title="Bu hafta trend filmler" items={lists.data?.tm} />
           <Row title="Popüler diziler" items={lists.data?.pt} />
