@@ -1,4 +1,4 @@
-import { AppState, Play, TrackedMovie, TrackedShow } from './types';
+import { AppState, EpisodeReview, Play, TrackedMovie, TrackedShow } from './types';
 
 type Stamped = { updatedAt: number };
 
@@ -23,10 +23,17 @@ function mergeMarks<T extends Play>(a: Record<string, T>, b: Record<string, T>) 
   return out;
 }
 
-const combineShow = (x: TrackedShow, y: TrackedShow, winner: TrackedShow): TrackedShow => ({
-  ...winner,
-  watched: mergeMarks(x.watched, y.watched),
-});
+function mergeReviews(a: Record<string, EpisodeReview> = {}, b: Record<string, EpisodeReview> = {}) {
+  const out = { ...a };
+  for (const [k, v] of Object.entries(b)) if (!out[k] || v.at > out[k].at) out[k] = v;
+  return out;
+}
+
+const combineShow = (x: TrackedShow, y: TrackedShow, winner: TrackedShow): TrackedShow => {
+  const out: TrackedShow = { ...winner, watched: mergeMarks(x.watched, y.watched) };
+  if (x.reviews || y.reviews) out.reviews = mergeReviews(x.reviews, y.reviews);
+  return out;
+};
 
 const combineMovie = (x: TrackedMovie, y: TrackedMovie, winner: TrackedMovie): TrackedMovie =>
   x.plays || y.plays ? { ...winner, plays: mergeMarks(x.plays ?? {}, y.plays ?? {}) } : winner;

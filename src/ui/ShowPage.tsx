@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { fetchShowMeta, img, recommendations, season as fetchSeason, statusTr } from '../api/tmdb';
 import { useApp } from './state';
-import { isWatched, markEpisode, markSeason, markUpTo, removeShow, setShowExtras, upsertShow, watchedCount } from '../core/store';
+import { isWatched, markEpisode, markSeason, markUpTo, removeShow, setShowExtras, upsertShow, watchedCount, episodeReview, seasonAverage, setEpisodeReview } from '../core/store';
 import { localDay, nextEpisode, regularEpisodes, unwatchedBefore } from '../core/next';
 import { formatDuration } from '../core/stats';
 import { finishShow, setDropped } from '../core/library';
@@ -24,6 +24,7 @@ export function ShowPage({ id }: { id: number }) {
   const [confirmRewatch, setConfirmRewatch] = useState(false);
   const [confirmFinish, setConfirmFinish] = useState(false);
   const [more, setMore] = useState(false);
+  const [review, setReview] = useState<EpisodeInfo | null>(null);
   const [askPrev, setAskPrev] = useState<{ ep: EpisodeInfo; before: EpisodeInfo[] } | null>(null);
 
   const seasons = (meta?.seasons ?? tracked?.seasons ?? []).slice().sort((a, b) => (a.season || 999) - (b.season || 999));
@@ -127,7 +128,7 @@ export function ShowPage({ id }: { id: number }) {
         </div>
         {cur && (
           <div className="seasonbar">
-            <span>{eps.filter((e) => isWatched(show, e.season, e.episode)).length} / {eps.length} izlendi</span>
+            <span>{eps.filter((e) => isWatched(show, e.season, e.episode)).length} / {eps.length} izlendi{(() => { const a = seasonAverage(show, cur.season); return a ? <span className="avg" title={`${a.count} bölüm puanladın`}> · <Icon n="star" size={14} /> {a.avg.toFixed(1).replace('.', ',')}</span> : null; })()}</span>
             {seasonAired.length > 0 && (
               <span className="sbtns">
                 {seasonDone && (
@@ -149,6 +150,7 @@ export function ShowPage({ id }: { id: number }) {
             const w = isWatched(show, ep.season, ep.episode);
             const plays = playCount(show, ep.season, ep.episode);
             const aired = !!ep.airDate && ep.airDate <= today;
+            const rv = episodeReview(show, ep.season, ep.episode);
             return (
               <li key={ep.episode} className={w ? 'ep done' : 'ep'}>
                 {ep.still ? <img className="still" src={img(ep.still, 'w185')} alt="" loading="lazy" /> : <div className="still ph" />}
@@ -157,6 +159,12 @@ export function ShowPage({ id }: { id: number }) {
                   <b>{ep.name || `${ep.episode}. Bölüm`}</b>
                   <small>{fmtDate(ep.airDate)}{ep.runtime ? ` · ${ep.runtime} dk` : ''}</small>
                   {ep.overview && <p>{ep.overview}</p>}
+                  {rv && (
+                    <button className="myreview" onClick={() => setReview(ep)} aria-label="Puanını ve yorumunu düzenle">
+                      {rv.rating && <span className="mystars" aria-label={`${rv.rating} yıldız`}>{[1, 2, 3, 4, 5].map((i) => <i key={i} className={i <= rv.rating! ? 'on' : ''}><Icon n="star" size={13} /></i>)}</span>}
+                      {rv.note && <q>{rv.note}</q>}
+                    </button>
+                  )}
                 </div>
                 <div className="epbtns">
                   <button className={w ? 'checkbtn on' : 'checkbtn'} disabled={!aired && !w} aria-pressed={w}
@@ -185,6 +193,10 @@ export function ShowPage({ id }: { id: number }) {
       {menu && (
         <Sheet title={`${epCode(menu.season, menu.episode)} · ${menu.name}`} onClose={() => setMenu(null)}>
           <div className="picklist">
+            <button className="pick" onClick={() => { setReview(menu); setMenu(null); }}>
+              <span>{episodeReview(show, menu.season, menu.episode) ? 'Puanını ve yorumunu düzenle' : 'Puanla ve yorum yap'}</span>
+              <small>{isWatched(show, menu.season, menu.episode) ? '5 üzerinden puan ve kısa bir yorum' : 'Bölüm izlendi olarak da işaretlenir'}</small>
+            </button>
             {isWatched(show, menu.season, menu.episode) && (
               <button className="pick" onClick={() => {
                 update((s, now) => addRewatch(s, id, menu.season, menu.episode, now, newId()));
@@ -208,6 +220,20 @@ export function ShowPage({ id }: { id: number }) {
             )}
           </div>
         </Sheet>
+      )}
+      {review && (
+        <ReviewSheet title={`${epCode(review.season, review.episode)} · ${review.name || `${review.episode}. Bölüm`}`}
+          initial={episodeReview(show, review.season, review.episode)}
+          onClose={() => setReview(null)}
+          onSave={(r) => {
+            const wasWatched = isWatched(show, review.season, review.episode);
+            ensure((s, now) => {
+              const next = setEpisodeReview(s, id, review.season, review.episode, r, now);
+              return wasWatched || (!r.rating && !r.note) ? next : markEpisode(next, id, review.season, review.episode, true, now);
+            });
+            toast(!r.rating && !r.note ? 'Puan ve yorum silindi' : wasWatched ? 'Kaydedildi' : 'Kaydedildi, bölüm izlendi olarak işaretlendi');
+            setReview(null);
+          }} />
       )}
       {askPrev && (
         <Sheet title="Öncekiler de izlendi mi?" onClose={() => setAskPrev(null)}>
@@ -303,8 +329,35 @@ export function NoteBox({ value, onSave }: { value?: string; onSave: (v: string)
   useEffect(() => setV(value ?? ''), [value]);
   return (
     <label className="note">
-      <span>Notun</span>
-      <textarea value={v} rows={2} placeholder="Kendine kısa bir not…" onChange={(e) => setV(e.target.value)} onBlur={() => v !== (value ?? '') && onSave(v)} />
+      <span>Yorumun</span>
+      <textarea value={v} rows={2} placeholder="Ne düşündün?" onChange={(e) => setV(e.target.value)} onBlur={() => v !== (value ?? '') && onSave(v)} />
     </label>
+  );
+}
+
+export function ReviewSheet({ title, initial, onSave, onClose }: {
+  title: string;
+  initial?: { rating?: number; note?: string };
+  onSave: (r: { rating?: number; note?: string }) => void;
+  onClose: () => void;
+}) {
+  const [rating, setRating] = useState(initial?.rating);
+  const [note, setNote] = useState(initial?.note ?? '');
+  return (
+    <Sheet title={title} onClose={onClose}>
+      <div className="reviewform">
+        <span className="lbl">Puanın</span>
+        <Stars value={rating} onChange={setRating} />
+        <label className="note">
+          <span>Yorumun</span>
+          <textarea value={note} rows={4} placeholder="Bu bölüm hakkında ne düşündün?" onChange={(e) => setNote(e.target.value)} />
+        </label>
+        <div className="actions">
+          <button className="btn primary" onClick={() => onSave({ rating, note })}>Kaydet</button>
+          {initial && <button className="btn danger" onClick={() => onSave({})}>Sil</button>}
+          <button className="btn" onClick={onClose}>Vazgeç</button>
+        </div>
+      </div>
+    </Sheet>
   );
 }

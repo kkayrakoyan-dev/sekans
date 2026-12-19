@@ -86,6 +86,24 @@ export function setShowExtras(state: AppState, showId: number, extras: { rating?
   return withShow(state, showId, now, (s) => ({ ...s, ...extras }));
 }
 
+export function setEpisodeReview(state: AppState, showId: number, s: number, e: number, review: { rating?: number; note?: string }, now: number): AppState {
+  return withShow(state, showId, now, (sh) => {
+    const note = review.note?.trim() || undefined;
+    return { ...sh, reviews: { ...sh.reviews, [epKey(s, e)]: { rating: review.rating, note, at: now } } };
+  });
+}
+
+export const episodeReview = (show: TrackedShow | undefined, s: number, e: number) => {
+  const r = show?.reviews?.[epKey(s, e)];
+  return r && (r.rating || r.note) ? r : undefined;
+};
+
+/** Sezondaki puanlı bölümlerin ortalaması; puan yoksa null. */
+export function seasonAverage(show: TrackedShow, season: number): { avg: number; count: number } | null {
+  const rs = Object.entries(show.reviews ?? {}).filter(([k, r]) => k.split('-')[0] === String(season) && r.rating).map(([, r]) => r.rating!);
+  return rs.length ? { avg: rs.reduce((a, b) => a + b, 0) / rs.length, count: rs.length } : null;
+}
+
 export function setMovie(state: AppState, meta: MovieMeta, status: TrackedMovie['status'] | null, now: number): AppState {
   const cur = state.movies[String(meta.id)];
   const runtime = meta.runtime > 0 ? meta.runtime : cur?.runtime || DEFAULT_MOVIE_RUNTIME;

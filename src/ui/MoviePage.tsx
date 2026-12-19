@@ -21,6 +21,11 @@ export function MoviePage({ id }: { id: number }) {
 
   const meta = d ? movieMeta(d) : { id, title: tracked!.title, poster: tracked!.poster, genres: tracked!.genres, runtime: tracked!.runtime };
   const plays = tracked ? moviePlays(tracked) : [];
+  // Takipte olmayan bir film puanlanır ya da yorumlanırsa izlendi sayılır.
+  const saveExtras = (extras: { rating?: number; note?: string }) => {
+    update((s, now) => setMovieExtras(tracked ? s : setMovie(s, meta, 'watched', now), id, extras, now));
+    if (!tracked) toast(`${meta.title} izlendi olarak işaretlendi`);
+  };
   const set = (st: 'watched' | 'watchlist' | null, msg: string) => { update((s, now) => setMovie(s, meta, st, now)); toast(msg); };
 
   return (
@@ -78,12 +83,9 @@ export function MoviePage({ id }: { id: number }) {
       )}
       {d?.overview && <p className="overview">{d.overview}</p>}
 
-      {tracked && (
-        <>
-          <div className="rate"><span>Puanın</span><Stars value={tracked.rating} onChange={(v) => update((s, now) => setMovieExtras(s, id, { rating: v }, now))} /></div>
-          <NoteBox value={tracked.note} onSave={(note) => update((s, now) => setMovieExtras(s, id, { note }, now))} />
-        </>
-      )}
+      <div className="rate"><span>Puanın</span><Stars value={tracked?.rating} onChange={(v) => saveExtras({ rating: v })} /></div>
+      <NoteBox value={tracked?.note} onSave={(note) => saveExtras({ note })} />
+      {!tracked && <p className="muted small">Puan ya da yorum verirsen film izlendi olarak işaretlenir.</p>}
 
       <CastRow cast={d?.credits?.cast} />
       {d && <Row title="Bunları da sevebilirsin" items={recommendations(d, 'movie').slice(0, 15)} />}

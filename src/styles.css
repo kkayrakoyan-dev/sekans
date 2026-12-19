@@ -319,3 +319,15 @@ a.castm:hover b { color: var(--acc2); }
 .award span { align-self: flex-start; font: 800 12px Archivo, sans-serif; background: var(--acc); color: #1a0d0a; padding: 3px 10px; border-radius: 99px; }
 .award b { font-size: 16px; line-height: 1.25; }
 .award:hover { border-color: var(--acc); }
+
+/* ---------- bölüm puanı ve yorumu ---------- */
+.seasonbar .avg { color: var(--ink); white-space: nowrap; }
+.seasonbar .avg svg { color: var(--acc); vertical-align: -2px; }
+.myreview { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--line); color: var(--ink); text-align: left; font: inherit; cursor: pointer; max-width: 100%; }
+.myreview .mystars { display: inline-flex; gap: 1px; color: rgba(255, 255, 255, 0.2); }
+.myreview .mystars i.on { color: var(--acc); }
+.myreview q { font-size: 13px; line-height: 1.4; color: var(--mute); font-style: italic; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.reviewform { display: flex; flex-direction: column; gap: 12px; }
+.reviewform .lbl { font-size: 13px; color: var(--mute); }
+.reviewform .note textarea { min-height: 96px; }
+.muted.small { font-size: 13px; margin-top: -4px; }

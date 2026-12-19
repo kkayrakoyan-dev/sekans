@@ -26,6 +26,13 @@ export interface WatchMark {
   deleted?: boolean;
 }
 
+/** Bölüme verilen puan (1-5) ve yorum. */
+export interface EpisodeReview {
+  rating?: number;
+  note?: string;
+  at: number;
+}
+
 export interface TrackedShow {
   id: number;
   name: string;
@@ -42,6 +49,8 @@ export interface TrackedShow {
   /** Kullanıcı "Yarıda bıraktım" dediyse true. */
   dropped?: boolean;
   watched: Record<string, WatchMark>; // anahtar "s-e"
+  /** Bölüm puanları ve yorumları; anahtar "s-e". */
+  reviews?: Record<string, EpisodeReview>;
   seasons: SeasonInfo[];
 }
 
