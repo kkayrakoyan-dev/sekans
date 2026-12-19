@@ -8,7 +8,8 @@ import { Calendar } from './Calendar';
 import { ListPage, Lists } from './Lists';
 import { Profile } from './Profile';
 import { Settings } from './Settings';
-import { CategoryPage, CollectionPage, FranchisePage } from './Browse';
+import { PersonPage } from './People';
+import { AwardPage, CategoryPage, CollectionPage, FranchisePage } from './Browse';
 
 const TABS = [
   ['', 'home', 'İzle'],
@@ -30,6 +31,8 @@ function Screen({ r }: { r: string[] }) {
     case 'liste': return <ListPage key={b} id={b} />;
     case 'profil': return <Profile />;
     case 'ayarlar': return <Settings />;
+    case 'kisi': return <PersonPage key={n} id={n} />;
+    case 'odul': return <AwardPage key={b} k={b} />;
     case 'kategori': return <CategoryPage key={b} k={b} />;
     case 'koleksiyon': return <CollectionPage key={n} id={n} />;
     case 'evren': return <FranchisePage key={b} k={b} />;
@@ -39,7 +42,7 @@ function Screen({ r }: { r: string[] }) {
 
 export function App() {
   const r = useRoute();
-  const active = r[0] === 'liste' || r[0] === 'koleksiyon' || r[0] === 'evren' ? 'listeler' : r[0] === 'kategori' ? 'kesfet' : r[0] ?? '';
+  const active = r[0] === 'liste' || r[0] === 'koleksiyon' || r[0] === 'evren' ? 'listeler' : r[0] === 'kategori' || r[0] === 'odul' ? 'kesfet' : r[0] ?? '';
   return (
     <AppProvider>
       <div className="shell">

@@ -5,6 +5,7 @@ import { setMovie, setMovieExtras } from '../core/store';
 import { formatDuration } from '../core/stats';
 import { addMoviePlay, moviePlays, newId, removeMoviePlay } from '../core/rewatch';
 import { ErrorBox, Icon, ListPicker, Loading, Poster, Row, Sheet, Stars, fmtDate, useAsync } from './common';
+import { CastRow, PeopleLinks } from './People';
 import { BackBar, NoteBox } from './ShowPage';
 
 export function MoviePage({ id }: { id: number }) {
@@ -31,6 +32,7 @@ export function MoviePage({ id }: { id: number }) {
           <h1>{meta.title}</h1>
           {d?.tagline && <p className="tagline">{d.tagline}</p>}
           <p className="meta">{d?.release_date ? fmtDate(d.release_date) : ''}{meta.runtime ? ` · ${formatDuration(meta.runtime)}` : ''}</p>
+          <PeopleLinks label="Yönetmen" people={d?.credits?.crew?.filter((c) => c.job === 'Director')} />
           <p className="meta">{meta.genres.join(', ')}{d?.vote_average ? ` · TMDB ${d.vote_average.toFixed(1)}` : ''}</p>
         </div>
       </div>
@@ -83,19 +85,7 @@ export function MoviePage({ id }: { id: number }) {
         </>
       )}
 
-      {d?.credits?.cast?.length ? (
-        <section className="row">
-          <h2>Oyuncular</h2>
-          <div className="hscroll cast">
-            {d.credits.cast.slice(0, 15).map((c) => (
-              <div key={c.name + c.character} className="castm">
-                {c.profile_path ? <img src={img(c.profile_path, 'w185')} alt="" loading="lazy" /> : <div className="avatar">{c.name[0]}</div>}
-                <b>{c.name}</b><small>{c.character}</small>
-              </div>
-            ))}
-          </div>
-        </section>
-      ) : null}
+      <CastRow cast={d?.credits?.cast} />
       {d && <Row title="Bunları da sevebilirsin" items={recommendations(d, 'movie').slice(0, 15)} />}
       {confirmUnwatch && (
         <Sheet title="İzlendi işareti kaldırılsın mı?" onClose={() => setConfirmUnwatch(false)}>

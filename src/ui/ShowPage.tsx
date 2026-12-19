@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react';
 import { fetchShowMeta, img, recommendations, season as fetchSeason, statusTr } from '../api/tmdb';
 import { useApp } from './state';
 import { isWatched, markEpisode, markSeason, markUpTo, removeShow, setShowExtras, upsertShow, watchedCount } from '../core/store';
-import { localDay, nextEpisode, regularEpisodes } from '../core/next';
+import { localDay, nextEpisode, regularEpisodes, unwatchedBefore } from '../core/next';
 import { formatDuration } from '../core/stats';
 import { finishShow, setDropped } from '../core/library';
 import { addRewatch, newId, playCount, removeRewatch, rewatchSeason, rewatchShow } from '../core/rewatch';
 import { ErrorBox, Icon, ListPicker, Loading, Poster, Row, Sheet, Stars, epCode, fmtDate, useAsync } from './common';
+import { CastRow, PeopleLinks } from './People';
 import type { AppState, EpisodeInfo } from '../core/types';
 
 export function ShowPage({ id }: { id: number }) {
@@ -23,6 +24,7 @@ export function ShowPage({ id }: { id: number }) {
   const [confirmRewatch, setConfirmRewatch] = useState(false);
   const [confirmFinish, setConfirmFinish] = useState(false);
   const [more, setMore] = useState(false);
+  const [askPrev, setAskPrev] = useState<{ ep: EpisodeInfo; before: EpisodeInfo[] } | null>(null);
 
   const seasons = (meta?.seasons ?? tracked?.seasons ?? []).slice().sort((a, b) => (a.season || 999) - (b.season || 999));
   const show = tracked ?? (meta ? { ...meta, addedAt: 0, updatedAt: 0, watched: {} } : undefined);
@@ -74,6 +76,7 @@ export function ShowPage({ id }: { id: number }) {
             {d?.networks?.[0] && ` · ${d.networks[0].name}`}
           </p>
           <p className="meta">{show.genres.join(', ')}</p>
+          <PeopleLinks label="Yaratıcı" people={d?.created_by} />
           {d && <p className="meta">{d.number_of_seasons} sezon · {d.number_of_episodes} bölüm{d.vote_average ? ` · TMDB ${d.vote_average.toFixed(1)}` : ''}</p>}
         </div>
       </div>
@@ -159,7 +162,11 @@ export function ShowPage({ id }: { id: number }) {
                   <button className={w ? 'checkbtn on' : 'checkbtn'} disabled={!aired && !w} aria-pressed={w}
                     aria-label={`${epCode(ep.season, ep.episode)} ${w ? 'izlenmedi yap' : 'izlendi yap'}`}
                     title={aired ? '' : 'Henüz yayınlanmadı'}
-                    onClick={() => ensure((s, now) => markEpisode(s, id, ep.season, ep.episode, !w, now))}>
+                    onClick={() => {
+                      const before = w ? [] : unwatchedBefore(show, ep.season, ep.episode, today);
+                      if (before.length) setAskPrev({ ep, before });
+                      else ensure((s, now) => markEpisode(s, id, ep.season, ep.episode, !w, now));
+                    }}>
                     <Icon n="check" size={22} />
                   </button>
                   {aired && (ep.season > 0 || w) && <button className="iconbtn" aria-label="Diğer seçenekler" onClick={() => setMenu(ep)}><Icon n="dots" size={20} /></button>}
@@ -171,19 +178,7 @@ export function ShowPage({ id }: { id: number }) {
         {seasonData.loading && !eps.length && <Loading />}
       </section>
 
-      {d?.credits?.cast?.length ? (
-        <section className="row">
-          <h2>Oyuncular</h2>
-          <div className="hscroll cast">
-            {d.credits.cast.slice(0, 15).map((c) => (
-              <div key={c.name + c.character} className="castm">
-                {c.profile_path ? <img src={img(c.profile_path, 'w185')} alt="" loading="lazy" /> : <div className="avatar">{c.name[0]}</div>}
-                <b>{c.name}</b><small>{c.character}</small>
-              </div>
-            ))}
-          </div>
-        </section>
-      ) : null}
+      <CastRow cast={d?.credits?.cast} />
       {d && <Row title="Bunları da sevebilirsin" items={recommendations(d, 'tv').slice(0, 15)} />}
 
       {picker && <ListPicker item={{ type: 'tv', id, name: show.name, poster: show.poster }} onClose={() => setPicker(false)} />}
@@ -211,6 +206,29 @@ export function ShowPage({ id }: { id: number }) {
                 setMenu(null);
               }}><span>Buraya kadar izledim</span><small>Bu bölüm ve öncesindeki tüm bölümler</small></button>
             )}
+          </div>
+        </Sheet>
+      )}
+      {askPrev && (
+        <Sheet title="Öncekiler de izlendi mi?" onClose={() => setAskPrev(null)}>
+          <p>
+            {epCode(askPrev.ep.season, askPrev.ep.episode)} bölümünden önce izlenmemiş <b>{askPrev.before.length} bölüm</b> var
+            {askPrev.before.length > 1
+              ? ` (${epCode(askPrev.before[0].season, askPrev.before[0].episode)} – ${epCode(askPrev.before[askPrev.before.length - 1].season, askPrev.before[askPrev.before.length - 1].episode)})`
+              : ` (${epCode(askPrev.before[0].season, askPrev.before[0].episode)})`}. Onları da izlendi olarak işaretleyeyim mi?
+          </p>
+          <div className="actions">
+            <button className="btn primary" onClick={() => {
+              const { ep } = askPrev;
+              ensure((s, now) => markUpTo(s, id, ep.season, ep.episode, now));
+              toast(`${epCode(ep.season, ep.episode)} ve öncekiler izlendi`);
+              setAskPrev(null);
+            }}>Evet, öncekiler de</button>
+            <button className="btn" onClick={() => {
+              const { ep } = askPrev;
+              ensure((s, now) => markEpisode(s, id, ep.season, ep.episode, true, now));
+              setAskPrev(null);
+            }}>Hayır, sadece bu bölüm</button>
           </div>
         </Sheet>
       )}

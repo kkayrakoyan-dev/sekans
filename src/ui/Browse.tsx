@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CATEGORIES, FRANCHISES, categoryPage, franchiseItems } from '../api/catalog';
+import { AWARDS, awardItems } from '../api/awards';
 import { collection, img, type SearchResult } from '../api/tmdb';
 import { useApp } from './state';
 import { Card, ErrorBox, Loading, useAsync, useTrackedBadge } from './common';
@@ -101,4 +102,38 @@ export function FranchisePage({ k }: { k: string }) {
   const res = useAsync(() => (f ? franchiseItems(f) : Promise.resolve([])), [k]);
   if (!f) return <div className="page"><BackBar /><p className="muted">Bulunamadı.</p></div>;
   return <SetView title={f.name} items={res.data} loading={res.loading} error={res.error} />;
+}
+
+/* ---------- Ödüller ---------- */
+export function AwardPage({ k }: { k: string }) {
+  const a = AWARDS.find((x) => x.key === k);
+  const res = useAsync(() => (a ? awardItems(a) : Promise.resolve([])), [k]);
+  const badge = useTrackedBadge();
+  const prog = useSetProgress(res.data);
+  if (!a) return <div className="page"><BackBar /><p className="muted">Bulunamadı.</p></div>;
+  return (
+    <div className="page">
+      <BackBar />
+      <h1>{a.name}</h1>
+      <p className="muted small">
+        {a.type === 'movie' ? 'Her yıl en iyi film ödülünü kazananlar' : 'Ödülü kazanan diziler; birden fazla kez kazananlar ilk kazandıkları yılla bir kez gösterilir'}. Bu liste uygulamaya elle eklendi, çünkü TMDB ödül bilgisi tutmuyor.
+      </p>
+      {prog && prog.total > 0 && (
+        <div className="progress">
+          <div className="pbar"><span style={{ width: Math.round((prog.watched / prog.total) * 100) + '%' }} /></div>
+          <div className="pnums"><span><b>{prog.watched}</b> / {prog.total} izlendi</span></div>
+        </div>
+      )}
+      {res.error && <ErrorBox msg={res.error} />}
+      {res.loading && !res.data && <Loading />}
+      <div className="grid top">
+        {res.data?.map((r) => (
+          <div key={r.type + r.id} className="credit">
+            <Card r={r} badge={badge(r)} />
+            <small className="role">{r.awardYear} {a.short}</small>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }

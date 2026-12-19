@@ -105,14 +105,16 @@ export interface TvDetails {
   external_ids?: { imdb_id?: string | null };
   credits?: { cast: Cast[] };
   recommendations?: { results: RawItem[] };
+  created_by?: { id: number; name: string; profile_path: string | null }[];
 }
 
-export interface Cast { name: string; character: string; profile_path: string | null }
+export interface Cast { id: number; name: string; character: string; profile_path: string | null }
+export interface Crew { id: number; name: string; job: string; profile_path: string | null }
 
 export interface MovieDetails {
   id: number; title: string; original_title: string; overview: string; poster_path: string | null; backdrop_path: string | null;
   release_date: string; runtime: number | null; genres: { name: string }[]; vote_average: number; tagline?: string;
-  imdb_id?: string | null; credits?: { cast: Cast[] }; recommendations?: { results: RawItem[] };
+  imdb_id?: string | null; credits?: { cast: Cast[]; crew?: Crew[] }; recommendations?: { results: RawItem[] };
   belongs_to_collection?: { id: number; name: string; poster_path: string | null } | null;
 }
 
@@ -217,3 +219,65 @@ export async function byKeyword(type: 'tv' | 'movie', kw: number): Promise<Searc
 export const statusTr: Record<string, string> = {
   'Returning Series': 'Devam ediyor', Ended: 'Bitti', Canceled: 'İptal edildi', 'In Production': 'Yapımda', Planned: 'Planlandı', Pilot: 'Pilot',
 };
+
+/* ---------- kişiler ---------- */
+
+interface RawCredit extends RawItem { character?: string; job?: string; episode_count?: number; genre_ids?: number[]; vote_count?: number; popularity?: number }
+
+export interface PersonDetails {
+  id: number; name: string; biography: string; birthday: string | null; deathday: string | null; place_of_birth: string | null;
+  profile_path: string | null; known_for_department: string; imdb_id?: string | null;
+  combined_credits: { cast: RawCredit[]; crew: RawCredit[] };
+}
+
+export interface Credit extends SearchResult { role: string; date: string; votes: number; episodes?: number }
+
+/** Talk show ve haber programları filmografiyi kalabalıklaştırmasın diye ayıklanır. */
+const NOISE = [10767, 10763];
+
+function toCredits(list: RawCredit[], roleOf: (c: RawCredit) => string): Credit[] {
+  const map = new Map<string, Credit>();
+  for (const c of list) {
+    if (c.media_type !== 'tv' && c.media_type !== 'movie') continue;
+    if (c.genre_ids?.some((g) => NOISE.includes(g))) continue;
+    const r = toResult(c);
+    const k = r.type + r.id;
+    const role = roleOf(c);
+    const prev = map.get(k);
+    if (prev) { if (role && !prev.role.includes(role)) prev.role = prev.role ? `${prev.role}, ${role}` : role; continue; }
+    map.set(k, { ...r, role, date: c.release_date || c.first_air_date || '', votes: c.vote_count ?? 0, episodes: c.episode_count });
+  }
+  return [...map.values()];
+}
+
+export async function person(id: number) {
+  const d = await get<PersonDetails>(`/person/${id}`, { append_to_response: 'combined_credits' }, 60 * 24);
+  let bio = d.biography;
+  // Türkçe biyografi yoksa İngilizcesini getir
+  if (!bio) { try { bio = (await get<{ biography: string }>(`/person/${id}`, { language: 'en-US' }, 60 * 24 * 7)).biography; } catch { /* yok */ } }
+  return {
+    ...d,
+    biography: bio,
+    acting: toCredits(d.combined_credits.cast, (c) => c.character || ''),
+    directing: toCredits(d.combined_credits.crew.filter((c) => c.job === 'Director' || c.job === 'Creator'), (c) => (c.job === 'Creator' ? 'Yaratıcı' : 'Yönetmen')),
+  };
+}
+
+export const departmentTr: Record<string, string> = {
+  Acting: 'Oyuncu', Directing: 'Yönetmen', Writing: 'Senarist', Production: 'Yapımcı', Sound: 'Müzik', Camera: 'Görüntü yönetmeni', Editing: 'Kurgu', Creator: 'Yaratıcı',
+};
+
+/** Ad ve yılla tek bir yapım bulur: önce tam ad eşleşmesi, yoksa ilk sonuç; yılla bulunamazsa yılsız dener. */
+export async function searchOne(type: 'tv' | 'movie', title: string, year: number): Promise<SearchResult | null> {
+  const norm = (x: string) => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+  const want = norm(title);
+  const run = async (withYear: boolean) => {
+    const params: Record<string, string | number> = { query: title, include_adult: 'false' };
+    if (withYear) params[type === 'movie' ? 'year' : 'first_air_date_year'] = year;
+    const d = await get<{ results: RawItem[] }>(`/search/${type}`, params, 60 * 24 * 7);
+    const exact = d.results.find((r) => norm(r.original_title || r.original_name || '') === want || norm(r.title || r.name || '') === want);
+    return exact ?? (withYear ? d.results[0] : undefined);
+  };
+  const hit = (await run(true)) ?? (await run(false));
+  return hit ? toResult(hit, type) : null;
+}

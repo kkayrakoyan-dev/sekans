@@ -40,3 +40,11 @@ export function upcoming(shows: TrackedShow[], today: string, days: number) {
   }
   return out.sort((a, b) => a.episode.airDate!.localeCompare(b.episode.airDate!));
 }
+
+/** (s, e) bölümünden önce gelen, yayınlanmış ama izlenmemiş normal bölümler. Özel bölümlerde boş döner. */
+export function unwatchedBefore(show: TrackedShow, s: number, e: number, today: string): EpisodeInfo[] {
+  if (s === 0) return [];
+  return regularEpisodes(show).filter(
+    (ep) => (ep.season < s || (ep.season === s && ep.episode < e)) && aired(ep, today) && !isWatched(show, ep.season, ep.episode),
+  );
+}

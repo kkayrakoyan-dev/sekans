@@ -78,3 +78,16 @@ describe('kitaplıkta türler', () => {
     expect(libraryGenres(s, 'movie')).toEqual(['Aksiyon']);
   });
 });
+
+import { unwatchedBefore } from './next';
+
+describe('önceki izlenmemiş bölümler', () => {
+  it('işaretlenen bölümden önceki, yayınlanmış, izlenmemiş normal bölümleri verir', () => {
+    let s = upsertShow(emptyState(), meta(1), 1);
+    s = markEpisode(s, 1, 1, 1, true, 2);
+    const before = unwatchedBefore(s.shows['1'], 2, 1, today).map((e) => `${e.season}-${e.episode}`);
+    expect(before).toEqual(['1-2']);
+    expect(unwatchedBefore(s.shows['1'], 1, 2, today)).toEqual([]);
+    expect(unwatchedBefore(s.shows['1'], 0, 1, today)).toEqual([]);
+  });
+});
