@@ -1,3 +1,4 @@
+import { BUILD, checkForUpdate, forceReload } from '../update';
 import { useRef, useState } from 'react';
 import { useApp } from './state';
 import { getSettings, saveSettings } from '../settings';
@@ -6,6 +7,7 @@ import { Icon } from './common';
 import { BackBar } from './ShowPage';
 
 export function Settings() {
+  const [checking, setChecking] = useState(false);
   const { state, replace, sync, syncNow, toast } = useApp();
   const [s, setS] = useState(getSettings);
   const [tmdb, setTmdb] = useState(s.tmdbKey);
@@ -105,6 +107,20 @@ export function Settings() {
           <input ref={file} type="file" accept="application/json,.json" hidden onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])} />
         </div>
         {exportText && <textarea className="export" readOnly value={exportText} onFocus={(e) => e.target.select()} aria-label="Yedek metni" />}
+      </section>
+
+      <section className="card2">
+        <h2>Sürüm</h2>
+        <p>Bu cihazda açık olan sürüm: <b>{BUILD.sha}</b> · {new Date(BUILD.at).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' })}</p>
+        <div className="actions">
+          <button className="btn" disabled={checking} onClick={async () => {
+            setChecking(true);
+            const r = await checkForUpdate(true);
+            setChecking(false);
+            if (r === false) toast('Uygulama güncel');
+            else if (r === null) { toast('Kontrol edilemedi, sayfa yeniden yükleniyor'); forceReload(); }
+          }}>{checking ? 'Denetleniyor…' : 'Güncellemeleri denetle'}</button>
+        </div>
       </section>
 
       <p className="muted small center">Bu ürün TMDB API’sini kullanır ancak TMDB tarafından onaylanmamış veya desteklenmemiştir.</p>
